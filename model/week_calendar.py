@@ -62,6 +62,7 @@ class WeekCalendar:
         self.weeks = weeks
         self._starts = [w.start for w in weeks]
         self._by_label = {w.label: w for w in weeks}
+        self._index = {w.label: i for i, w in enumerate(weeks)}
 
     @classmethod
     def load(cls, path: str | Path) -> "WeekCalendar":
@@ -80,6 +81,13 @@ class WeekCalendar:
         if i < 0 or day > self.weeks[i].end:
             raise CalendarError(f"{day.isoformat()} is outside the week calendar ({self.weeks[0].start} to {self.weeks[-1].end}).")
         return self.weeks[i]
+
+    def index(self, label: str) -> int:
+        """The position of a week in the table, for counting weeks forward or back."""
+        try:
+            return self._index[label]
+        except KeyError:
+            raise CalendarError(f'"{label}" is not a week in the calendar.') from None
 
     def week(self, label: str) -> Week:
         try:

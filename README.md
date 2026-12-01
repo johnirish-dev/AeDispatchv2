@@ -2,7 +2,7 @@
 
 Early-warning decision support for municipal dengue vector control in Daraga, Albay. A risk model trained on barangay-week case history ranks the barangays, and a Max Heap queue schedules inspections under the health office's limited capacity. An officer confirms every dispatch.
 
-Work in progress. So far: the reusable parts of the first version (priority queue, ranking metrics, CSV reader, officer sign-in and page layout), the barangay registry, the barangay name mapping and the week calendar.
+Work in progress. So far: the reusable parts of the first version (priority queue, ranking metrics, CSV reader, officer sign-in and page layout), the barangay registry, the barangay name mapping, the week calendar, and the case data format with its loader and SYNTHETIC test data.
 
 ## Layout
 
@@ -16,6 +16,7 @@ Work in progress. So far: the reusable parts of the first version (priority queu
 | `data/` | Public reference data (see "Data and licences") |
 | `data/registry/` | Barangay registry, name aliases and week calendar, read by both Python and TypeScript |
 | `tests/fixtures/shared/` | Test cases that Python and TypeScript must both pass |
+| `data/synthetic/` | SYNTHETIC case data (made-up numbers) in the real format, for building and testing |
 | `data/private/` | Real health office data. Excluded by `.gitignore`, never committed |
 
 ## Setup
@@ -49,6 +50,24 @@ The build stops, listing every problem, if the sources disagree on any code or n
 
 - **Names.** Barangay names in imported files are matched to PSGC codes ignoring accents, letter case, spaces and punctuation (so `Banadero` and `Mi isi` match). Other spellings must be listed in `data/registry/barangay_aliases.csv` with their source. A name that matches nothing stops the import; it is never guessed.
 - **Weeks.** `data/registry/week_calendar.csv` assigns every date from 2010-01-04 to 2030-12-29 to a week. **The calendar is PROVISIONAL:** weeks run Monday to Sunday and are labelled like ISO weeks (`2026-W45`) until the health office confirms its morbidity week definition. Python and TypeScript both look weeks up in this table, so a new definition only means rebuilding it.
+
+## Case data
+
+Weekly case counts are read by `model/cases.py` from a CSV file with one row per barangay and week (or per purok, when puroks are known):
+
+```
+week,barangay,purok,cases
+2026-W45,Bañadero,,3
+2026-W45,Sagpon,Purok 2,1
+```
+
+- `week` is a week label from the provisional week calendar. `barangay` is matched through the name table. `purok` is optional. `cases` is a whole number, 0 or more.
+- Every load states whether the file is `REAL` or `SYNTHETIC`. An optional `data_label` column must agree with it.
+- Every load states how missing rows are treated: **complete** (the default: every barangay needs a row for every week, and a missing row is an error) or **sparse** (a missing row means 0 cases). The mode is shown in the load summary.
+- **Reporting delay:** a count for week t is treated as known from week t + delay. The default is 2 weeks and is **PROVISIONAL** until the health office confirms it.
+- The load is all-or-nothing: any unknown barangay or week, bad count, duplicate row, or a purok row next to a barangay total for the same week stops it, listing every problem.
+
+Real case files go in `data/private/`, which is never committed. Until they arrive, `data/synthetic/` holds SYNTHETIC data in the same format (see its README).
 
 ## Tests
 
