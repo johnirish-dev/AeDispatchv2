@@ -1,0 +1,31 @@
+# Real health office data: never committed until the data-sharing terms allow it
+data/private/
+
+# Secrets
+.env
+
+# Node
+node_modules/
+dist/
+coverage/
+
+# Database files
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-journal
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Generated reports
+reports/
+
+# System files
+.DS_Store
+Thumbs.db
