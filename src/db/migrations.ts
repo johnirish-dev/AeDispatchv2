@@ -22,4 +22,25 @@ CREATE TABLE staff_user (
 );
 `;
 
-export const MIGRATIONS: Migration[] = [{ name: "001_staff", sql: STAFF }];
+// The barangay registry, keyed by the 10-digit PSGC code kept as text (a number would lose the leading zero).
+// Filled from data/registry/barangays.csv at start-up.
+const REGISTRY = `
+CREATE TABLE barangay (
+  psgc TEXT PRIMARY KEY CHECK (length(psgc) = 10 AND psgc NOT GLOB '*[^0-9]*'),
+  name TEXT NOT NULL,
+  lat REAL NOT NULL CHECK (lat BETWEEN -90 AND 90),
+  lon REAL NOT NULL CHECK (lon BETWEEN -180 AND 180),
+  area_km2 REAL NOT NULL CHECK (area_km2 > 0),
+  area_source TEXT NOT NULL,
+  population INTEGER NOT NULL CHECK (population > 0),
+  population_year INTEGER NOT NULL,
+  population_source TEXT NOT NULL,
+  created_at ${NOW},
+  updated_at ${NOW}
+);
+`;
+
+export const MIGRATIONS: Migration[] = [
+  { name: "001_staff", sql: STAFF },
+  { name: "002_registry", sql: REGISTRY },
+];

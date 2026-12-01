@@ -1,0 +1,37 @@
+input,expected_psgc
+Alcala,0500503001
+ALCALA,0500503001
+  alcala  ,0500503001
+Bañadero,0500503006
+Banadero,0500503006
+BAÑADERO,0500503006
+Bañag,0500503007
+Banag,0500503007
+Peñafrancia,0500503042
+Penafrancia,0500503042
+San Vicente Pequeño,0500503050
+San Vicente Pequeno,0500503050
+san  vicente   pequeno,0500503050
+San Vicente Grande,0500503049
+Mi-isi,0500503038
+Miisi,0500503038
+MI ISI,0500503038
+Tabon-tabon,0500503052
+Tabon Tabon,0500503052
+Tabontabon,0500503052
+Dela Paz,0500503017
+Delapaz,0500503017
+Ilawod Area Pob.,0500503022
+Ilawod Area Pob,0500503022
+Market Area Pob. ,0500503034
+Market Area Pob.,0500503034
+Dist. 2,0500503022
+Dist 2,0500503022
+Dist. 1,0500503034
+,ERROR
+   ,ERROR
+Daraga,ERROR
+Barangay Uno,ERROR
+San Vicente,ERROR
+Ilawod,ERROR
+District 2,ERROR

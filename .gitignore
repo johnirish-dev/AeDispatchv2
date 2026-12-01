@@ -1,6 +1,9 @@
 # Real health office data: never committed until the data-sharing terms allow it
 data/private/
 
+# Large public source file, kept out of the repository (URL and SHA-256 in the README)
+data/2020-census-total-popn-brgy_adm4_new-pcode.xlsx
+
 # Secrets
 .env
 

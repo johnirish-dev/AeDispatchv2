@@ -5,6 +5,8 @@ import { openDatabase } from "./db/connection";
 import { runMigrations } from "./db/migrate";
 import { countStaff, createStaff } from "./db/repositories/userRepo";
 import { hashPassword } from "./db/security";
+import { loadBarangays, syncBarangays } from "./registry/barangays";
+import { WeekCalendar } from "./registry/weekCalendar";
 
 const port = Number(process.env.PORT) || 3000;
 
@@ -15,6 +17,15 @@ function fail(message: string): never {
 
 const db = openDatabase();
 runMigrations(db); // creates the tables if the file is new; changes nothing otherwise
+
+// The barangay registry and the week calendar are read from data/registry/ and checked at every start.
+try {
+  const { added, updated } = syncBarangays(db, loadBarangays());
+  if (added + updated > 0) console.log(`Barangay registry: ${added} added, ${updated} updated.`);
+  WeekCalendar.load();
+} catch (err) {
+  fail(`Could not load the registry: ${(err as Error).message}`);
+}
 
 // The first start creates the officer account from .env. No password is kept in the code.
 if (countStaff(db) === 0) {

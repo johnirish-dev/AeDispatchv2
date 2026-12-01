@@ -31,6 +31,6 @@ def test_approved_libraries_load_at_the_pinned_versions():
     from importlib.metadata import version
 
     pins = pinned()
-    for dist, module in [("numpy", "numpy"), ("pandas", "pandas"), ("scikit-learn", "sklearn"), ("shapely", "shapely"), ("pytest", "pytest")]:
+    for dist, module in [("numpy", "numpy"), ("pandas", "pandas"), ("scikit-learn", "sklearn"), ("shapely", "shapely"), ("pytest", "pytest"), ("openpyxl", "openpyxl")]:
         importlib.import_module(module)
         assert version(dist) == pins[dist], dist
