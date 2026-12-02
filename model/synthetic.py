@@ -148,10 +148,10 @@ def output_path(first_week: str, last_week: str) -> Path:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Write SYNTHETIC weekly case counts for Daraga.")
-    parser.add_argument("--until", help="last week, e.g. 2026-W49 (default: the current week)")
+    parser.add_argument("--until", help="last week, e.g. 2026-W48 (default: the last complete week)")
     args = parser.parse_args()
     calendar = WeekCalendar.load(paths.WEEK_CALENDAR)
-    last = args.until or calendar.week_of(date.today()).label
+    last = args.until or calendar.weeks[calendar.index(calendar.week_of(date.today()).label) - 1].label  # the current week is not finished
     rows = generate(load_registry(paths.BARANGAYS), calendar, last_week=last)
     paths.SYNTHETIC_DIR.mkdir(parents=True, exist_ok=True)
     out = output_path(FIRST_WEEK, last)

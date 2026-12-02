@@ -2,7 +2,7 @@
 
 Early-warning decision support for municipal dengue vector control in Daraga, Albay. A risk model trained on barangay-week case history ranks the barangays, and a Max Heap queue schedules inspections under the health office's limited capacity. An officer confirms every dispatch.
 
-Work in progress. So far: the reusable parts of the first version (priority queue, ranking metrics, CSV reader, officer sign-in and page layout), the barangay registry, the barangay name mapping, the week calendar, and the case data format with its loader and SYNTHETIC test data.
+Work in progress. So far: the reusable parts of the first version (priority queue, ranking metrics, CSV reader, officer sign-in and page layout), the barangay registry, the barangay name mapping, the week calendar, the case data format with its loader, SYNTHETIC test data, and the stored daily weather with its weekly values.
 
 ## Layout
 
@@ -16,6 +16,7 @@ Work in progress. So far: the reusable parts of the first version (priority queu
 | `data/` | Public reference data (see "Data and licences") |
 | `data/registry/` | Barangay registry, name aliases and week calendar, read by both Python and TypeScript |
 | `tests/fixtures/shared/` | Test cases that Python and TypeScript must both pass |
+| `data/weather/` | Daily weather downloaded once from Open-Meteo, with its manifest (see "Weather") |
 | `data/synthetic/` | SYNTHETIC case data (made-up numbers) in the real format, for building and testing |
 | `data/private/` | Real health office data. Excluded by `.gitignore`, never committed |
 
@@ -69,6 +70,23 @@ week,barangay,purok,cases
 
 Real case files go in `data/private/`, which is never committed. Until they arrive, `data/synthetic/` holds SYNTHETIC data in the same format (see its README).
 
+## Weather
+
+Daily weather for Daraga was downloaded **once**, on 2026-12-02 (three series), from the Open-Meteo historical API and is stored in `data/weather/`. Evaluation and the app read only these stored files and never call an outside service; only `model/download_weather.py` uses the network, and the tests enforce it.
+
+- **One weather model for the whole series:** ERA5 (`era5`), about 25 km resolution. It is a single consistent reanalysis from 1940 to the present; Open-Meteo's default "best match" combines several models and does not say when the mix changes. Daily values are in the **Asia/Manila** time zone, so days follow the local calendar.
+- **Variables:** precipitation sum, and mean, minimum and maximum temperature at 2 m.
+- **Stored series (all kept unchanged in `data/weather/raw/`):**
+  - `main`: the population-weighted average of the 54 barangay centroids, 13.1308 N, 123.7031 E. Open-Meteo answered from the grid point 13.25 N, 123.75 E (elevation 114 m).
+  - `north`: the northernmost centroid (Mi-isi). It falls in the same grid point as `main`, so its rain is identical and only its temperature differs (adjusted to the point's height, 405 m). Comparison only.
+  - `south`: the southernmost centroid (Ibaugan). Open-Meteo answered from the grid point 13.0 N, 123.75 E (elevation 58 m).
+- **Daraga's municipal series (the one the model uses):** the equal-weight average of the daily values of `main` and `south`, the two grid cells on either side of the population-weighted centre. The centre (13.13 N) lies almost midway between the cells at 13.25 N and 13.0 N, and the cells differ by about 12 mm of rain a week, so neither cell alone represents Daraga. Daily precipitation and mean temperature are averaged; the daily minimum and maximum temperature are the averages of the two cells' daily minimum and maximum. The method is recorded in `data/weather/manifest.json` and is checked every time the files are loaded (`StoredMunicipalWeather` in `model/weather.py`).
+- **Limits:** ERA5 is about 25 km, so one grid cell is wider than most of Daraga. `data/weather/comparison.md` shows how closely the stored series agree, but it does not show the true weather in each barangay, and averaging two cells is a simple compromise, not a measurement.
+- **Coverage:** 2019-01-01 to 2026-11-26. The archive runs a few days behind real time, so the latest days are not available; the download stops at the last day with complete values.
+- **Weekly values** (`model/weather.py`), from the municipal series, for complete calendar weeks only: rain total, wet days, wettest day, mean temperature, lowest minimum, highest maximum, each also at lags of 1 to 8 weeks. Weather is the same for every barangay. Wet days are counted on the averaged daily rain, so the municipal wet-day count is not the average of the two cells' counts.
+- **Settings:** a **wet day is 1 mm of precipitation or more** (`WET_DAY_MM`). Weather for week t is treated as known from week t + 1 (`WEATHER_AVAILABILITY_DELAY_WEEKS`), **PROVISIONAL**.
+- **Display:** when weather is shown to officers it uses measurement symbols and "last 7 days" wording, never sun or cloud pictures, because observed values must not read as a forecast.
+
 ## Tests
 
 ```
@@ -91,6 +109,7 @@ npm test
 | Barangay area (`area_km2` in `data/registry/barangays.csv`) | The `area_crs` field (square metres, converted to km²) of `data/bgysubmuns-municity-500503000.0.01.json` from [faeldon/philippines-json-maps](https://github.com/faeldon/philippines-json-maps) (PSGC 3Q 2026), built from faeldon/philippines-psgc-shapefiles v1.0.1. | MIT |
 | Barangay population (`population` in `data/registry/barangays.csv`, year 2020) | Philippine Statistics Authority, 2020 Census of Population and Housing, via OCHA Philippines on the Humanitarian Data Exchange ([data.humdata.org/dataset/2020-census-total-population-by-barangay_admin4](https://data.humdata.org/dataset/2020-census-total-population-by-barangay_admin4)). File `2020-census-total-popn-brgy_adm4_new-pcode.xlsx`, sheet "2020 CPH", column "2020 Census Popn", joined on "New 10 digit PSGC". Daraga total: 133,893. | CC BY |
 | Barangay aliases (`data/registry/barangay_aliases.csv`) | Former names from the same census file, column "Bgy_Old names". | CC BY |
+| Daily weather (`data/weather/`) | [Open-Meteo](https://open-meteo.com/) Historical Weather API, model ERA5, fetched 2026-12-02 (see "Weather"). Weather data by Open-Meteo.com, licensed under CC BY 4.0. Contains modified Copernicus Climate Change Service information (ERA5). Changes made: the daily values of two grid cells were averaged, and daily values were aggregated to weeks. | CC BY 4.0 |
 | Manrope font (`src/web/shared/fonts/manrope-latin-var.woff2`) | The Latin subset of Manrope, version 4.505. Copyright 2019 The Manrope Project Authors (https://github.com/googlefonts/manrope). | SIL Open Font License 1.1 (https://openfontlicense.org) |
 
 Notes on the centroid file:
@@ -104,6 +123,8 @@ Source files (both downloaded 2026-12-01):
 |---|---|---|
 | `data/bgysubmuns-municity-500503000.0.01.json` | Yes. The boundary dataset was built on 2026-11-07 (from its manifest). | `ad4d9336820c3999c294a30eac5b9052935e6ebfab40ac2680099e33780e9fc8` |
 | `data/2020-census-total-popn-brgy_adm4_new-pcode.xlsx` | No (git-ignored). Download: [data.humdata.org/dataset/2020-census-total-population-by-barangay_admin4](https://data.humdata.org/dataset/2020-census-total-population-by-barangay_admin4) | `f98dff5d5c6d87f5ed016954d362069508ac4f9e5316a9c1e8d84b4e004f49cc` |
+
+Open-Meteo's free service is for **non-commercial use only**. This project is for a thesis. A commercial deployment would need a paid Open-Meteo plan or another weather source.
 
 Notes on area and population:
 

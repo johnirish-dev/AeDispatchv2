@@ -16,3 +16,6 @@ WEEK_CALENDAR = REGISTRY_DIR / "week_calendar.csv"
 
 SYNTHETIC_DIR = DATA / "synthetic"
 PRIVATE_DIR = DATA / "private"
+
+WEATHER_DIR = DATA / "weather"
+WEATHER_MANIFEST = WEATHER_DIR / "manifest.json"

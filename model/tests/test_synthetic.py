@@ -10,7 +10,7 @@ from model.week_calendar import WeekCalendar
 REGISTRY = load_registry(paths.BARANGAYS)
 MAPPER = NameMapper({b.psgc: b.name for b in REGISTRY}, load_aliases(paths.ALIASES))
 CALENDAR = WeekCalendar.load(paths.WEEK_CALENDAR)
-COMMITTED = output_path(FIRST_WEEK, "2026-W49")
+COMMITTED = output_path(FIRST_WEEK, "2026-W48")
 
 
 def test_same_seed_gives_the_same_rows():
@@ -42,12 +42,12 @@ def test_the_committed_file_is_labelled_and_regenerates_exactly(tmp_path):
     assert text.splitlines()[0] == ",".join(COLUMNS)
     assert all(line.endswith(",SYNTHETIC") for line in text.splitlines()[1:])
     again = tmp_path / COMMITTED.name
-    write_rows(generate(REGISTRY, CALENDAR, last_week="2026-W49"), again)
+    write_rows(generate(REGISTRY, CALENDAR, last_week="2026-W48"), again)
     assert again.read_text(encoding="utf-8") == text
 
 
-def test_the_committed_file_covers_2019_to_2026_w49_and_loads():
+def test_the_committed_file_covers_2019_to_the_last_complete_week_and_loads():
     data = load_weekly_counts(COMMITTED, registry=REGISTRY, mapper=MAPPER, calendar=CALENDAR, data_label="SYNTHETIC")
-    assert (data.summary.first_week, data.summary.last_week, data.summary.weeks) == ("2019-W01", "2026-W49", 414)
+    assert (data.summary.first_week, data.summary.last_week, data.summary.weeks) == ("2019-W01", "2026-W48", 413)
     with pytest.raises(Exception, match="loaded as REAL"):
         load_weekly_counts(COMMITTED, registry=REGISTRY, mapper=MAPPER, calendar=CALENDAR, data_label="REAL")

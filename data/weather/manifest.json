@@ -1,0 +1,110 @@
+{
+  "source": "Open-Meteo Historical Weather API",
+  "endpoint": "https://archive-api.open-meteo.com/v1/archive",
+  "date_fetched_utc": "2026-12-02T09:56:44Z",
+  "model": "era5",
+  "timezone": "Asia/Manila",
+  "variables": [
+    "precipitation_sum",
+    "temperature_2m_mean",
+    "temperature_2m_min",
+    "temperature_2m_max"
+  ],
+  "licence": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)",
+  "attribution": "Weather data by Open-Meteo.com (https://open-meteo.com/), licensed under CC BY 4.0. Contains modified Copernicus Climate Change Service information (ERA5). Changes made: the daily values of two grid cells were averaged, and daily values were aggregated to weeks.",
+  "municipal_series": {
+    "id": "municipal",
+    "components": [
+      "main",
+      "south"
+    ],
+    "method": "Equal-weight average of the daily values of the two ERA5 grid cells on either side of the population-weighted centre: series main (13.25 N, 123.75 E) and series south (13.0 N, 123.75 E). Daily precipitation and mean temperature are averaged; the daily minimum and maximum temperature are the averages of the two cells' daily minimum and maximum. Both raw series are kept unchanged."
+  },
+  "terms_note": "Free use is for non-commercial purposes only; a commercial deployment needs a paid plan or another source.",
+  "entries": [
+    {
+      "id": "main",
+      "role": "model input (used by the model)",
+      "note": "population-weighted average of the 54 barangay centroids",
+      "file": "raw/open-meteo_main_era5_2019-01-01_to_2026-12-01.json",
+      "sha256": "36e1f0c996fc9c42b1d890e60468f9e62ab62e5508f9c8a561fc4b42362d38e0",
+      "request_url": "https://archive-api.open-meteo.com/v1/archive?latitude=13.1308&longitude=123.7031&start_date=2019-01-01&end_date=2026-12-01&daily=precipitation_sum,temperature_2m_mean,temperature_2m_min,temperature_2m_max&timezone=Asia%2FManila&models=era5",
+      "requested_lat": 13.1308,
+      "requested_lon": 123.7031,
+      "returned_lat": 13.25,
+      "returned_lon": 123.75,
+      "returned_elevation_m": 114.0,
+      "model": "era5",
+      "timezone": "Asia/Manila",
+      "timezone_returned": "Asia/Manila",
+      "requested_start": "2019-01-01",
+      "requested_end": "2026-12-01",
+      "first_date": "2019-01-01",
+      "last_date_available": "2026-11-26",
+      "days": 2887,
+      "units": {
+        "time": "iso8601",
+        "precipitation_sum": "mm",
+        "temperature_2m_mean": "°C",
+        "temperature_2m_min": "°C",
+        "temperature_2m_max": "°C"
+      }
+    },
+    {
+      "id": "north",
+      "role": "comparison only",
+      "note": "northernmost centroid: Mi-isi (0500503038)",
+      "file": "raw/open-meteo_north_era5_2019-01-01_to_2026-12-01.json",
+      "sha256": "10a9e31f1e7cb08f22aa7e95982dea240e6491a4f0110613cd65f002d63ee7d4",
+      "request_url": "https://archive-api.open-meteo.com/v1/archive?latitude=13.2114&longitude=123.6919&start_date=2019-01-01&end_date=2026-12-01&daily=precipitation_sum,temperature_2m_mean,temperature_2m_min,temperature_2m_max&timezone=Asia%2FManila&models=era5",
+      "requested_lat": 13.2114,
+      "requested_lon": 123.6919,
+      "returned_lat": 13.25,
+      "returned_lon": 123.75,
+      "returned_elevation_m": 405.0,
+      "model": "era5",
+      "timezone": "Asia/Manila",
+      "timezone_returned": "Asia/Manila",
+      "requested_start": "2019-01-01",
+      "requested_end": "2026-12-01",
+      "first_date": "2019-01-01",
+      "last_date_available": "2026-11-26",
+      "days": 2887,
+      "units": {
+        "time": "iso8601",
+        "precipitation_sum": "mm",
+        "temperature_2m_mean": "°C",
+        "temperature_2m_min": "°C",
+        "temperature_2m_max": "°C"
+      }
+    },
+    {
+      "id": "south",
+      "role": "comparison only",
+      "note": "southernmost centroid: Ibaugan (0500503021)",
+      "file": "raw/open-meteo_south_era5_2019-01-01_to_2026-12-01.json",
+      "sha256": "85fdd213221e93bc3d479280fa471b177bc9032ca09ebafd8af8668e5d0eaead",
+      "request_url": "https://archive-api.open-meteo.com/v1/archive?latitude=13.0214&longitude=123.6335&start_date=2019-01-01&end_date=2026-12-01&daily=precipitation_sum,temperature_2m_mean,temperature_2m_min,temperature_2m_max&timezone=Asia%2FManila&models=era5",
+      "requested_lat": 13.0214,
+      "requested_lon": 123.6335,
+      "returned_lat": 13.0,
+      "returned_lon": 123.75,
+      "returned_elevation_m": 58.0,
+      "model": "era5",
+      "timezone": "Asia/Manila",
+      "timezone_returned": "Asia/Manila",
+      "requested_start": "2019-01-01",
+      "requested_end": "2026-12-01",
+      "first_date": "2019-01-01",
+      "last_date_available": "2026-11-26",
+      "days": 2887,
+      "units": {
+        "time": "iso8601",
+        "precipitation_sum": "mm",
+        "temperature_2m_mean": "°C",
+        "temperature_2m_min": "°C",
+        "temperature_2m_max": "°C"
+      }
+    }
+  ]
+}
