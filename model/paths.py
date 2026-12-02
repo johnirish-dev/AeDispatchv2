@@ -19,3 +19,7 @@ PRIVATE_DIR = DATA / "private"
 
 WEATHER_DIR = DATA / "weather"
 WEATHER_MANIFEST = WEATHER_DIR / "manifest.json"
+
+ADJACENCY = REGISTRY_DIR / "barangay_adjacency.csv"
+ADJACENCY_OVERRIDES = REGISTRY_DIR / "barangay_adjacency_overrides.csv"
+ADJACENCY_REPORT = REGISTRY_DIR / "adjacency_check.md"

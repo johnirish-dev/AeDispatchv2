@@ -2,7 +2,7 @@
 
 Early-warning decision support for municipal dengue vector control in Daraga, Albay. A risk model trained on barangay-week case history ranks the barangays, and a Max Heap queue schedules inspections under the health office's limited capacity. An officer confirms every dispatch.
 
-Work in progress. So far: the reusable parts of the first version (priority queue, ranking metrics, CSV reader, officer sign-in and page layout), the barangay registry, the barangay name mapping, the week calendar, the case data format with its loader, SYNTHETIC test data, and the stored daily weather with its weekly values.
+Work in progress. So far: the reusable parts of the first version (priority queue, ranking metrics, CSV reader, officer sign-in and page layout), the barangay registry, the barangay name mapping, the week calendar, the case data format with its loader, SYNTHETIC test data, the stored daily weather with its weekly values, and the barangay neighbour table with Moran's I.
 
 ## Layout
 
@@ -16,6 +16,7 @@ Work in progress. So far: the reusable parts of the first version (priority queu
 | `data/` | Public reference data (see "Data and licences") |
 | `data/registry/` | Barangay registry, name aliases and week calendar, read by both Python and TypeScript |
 | `tests/fixtures/shared/` | Test cases that Python and TypeScript must both pass |
+| `data/registry/` (neighbours) | `barangay_adjacency.csv` (who neighbours whom), `barangay_adjacency_overrides.csv` (manual changes, each with a reason) and `adjacency_check.md` (the list to check) |
 | `data/weather/` | Daily weather downloaded once from Open-Meteo, with its manifest (see "Weather") |
 | `data/synthetic/` | SYNTHETIC case data (made-up numbers) in the real format, for building and testing |
 | `data/private/` | Real health office data. Excluded by `.gitignore`, never committed |
@@ -70,6 +71,22 @@ week,barangay,purok,cases
 
 Real case files go in `data/private/`, which is never committed. Until they arrive, `data/synthetic/` holds SYNTHETIC data in the same format (see its README).
 
+## Neighbours and Moran's I
+
+`data/registry/barangay_adjacency.csv` says which barangays are neighbours. It is built from the barangay outlines in the boundary file (the same file as the areas):
+
+```
+.venv\Scripts\python -m model.build_adjacency
+```
+
+- **Rule:** two barangays are neighbours if their outlines are at most **100 m apart**; touching at a single corner counts. A gap under 0.5 m counts as touching, because the file's corner points are no more precise than that. The 100 m tolerance is **PROVISIONAL** until a person has checked the list.
+- **Why a tolerance:** the outlines are simplified (about 7 corner points each). Compared with the true areas they are off by up to 40 percent, mostly in the crowded town centre, so a strict "touches" test misses neighbours. Rough size of the border error from the area difference: median 10 m, largest 65 m. This is an estimate, not a measurement.
+- **Check it:** `data/registry/adjacency_check.md` lists every barangay's neighbours, the accepted pairs that do not touch, the pairs just beyond the tolerance, and the corner-only pairs. To change one pair, add a line to `barangay_adjacency_overrides.csv` (action `add` or `remove`, and a reason) and rebuild.
+- **Result:** 54 barangays, 137 neighbour pairs, one connected area, no barangay without a neighbour, 2 to 10 neighbours each.
+- **Neighbour features:** `model/spatial.py` has `neighbour_sum` and `neighbour_mean` (the average of a barangay's neighbours). The model's features are built from them in a later stage, with the rule that only data known at the time is used.
+- **Moran's I** (`model/moran.py`, written by hand with numpy, no PySAL): the global value says whether neighbouring barangays are more alike than chance would give; the local value (one per barangay) marks High-High, Low-Low, High-Low and Low-High places. P-values come from 999 random permutations with a fixed seed. **The local test is run 54 times, so about three barangays look significant by chance at the 0.05 level.** Treat clusters as a prompt to look, not as proof. There is no multiple-testing correction.
+- **Synthetic data:** the synthetic outbreaks spread to nearby barangays by construction, so a spatial pattern in them shows only that the code runs.
+
 ## Weather
 
 Daily weather for Daraga was downloaded **once**, on 2026-12-02 (three series), from the Open-Meteo historical API and is stored in `data/weather/`. Evaluation and the app read only these stored files and never call an outside service; only `model/download_weather.py` uses the network, and the tests enforce it.
@@ -106,7 +123,7 @@ npm test
 | Item | Source | Licence |
 |---|---|---|
 | `data/daraga_barangay_centroids.csv` | Area-weighted centroids of the medium-resolution barangay polygons in `bgysubmuns-municity-500503000.0.01.json` from [faeldon/philippines-json-maps](https://github.com/faeldon/philippines-json-maps) (PSGC 3Q 2026). | MIT |
-| Barangay area (`area_km2` in `data/registry/barangays.csv`) | The `area_crs` field (square metres, converted to km²) of `data/bgysubmuns-municity-500503000.0.01.json` from [faeldon/philippines-json-maps](https://github.com/faeldon/philippines-json-maps) (PSGC 3Q 2026), built from faeldon/philippines-psgc-shapefiles v1.0.1. | MIT |
+| Barangay area (`area_km2` in `data/registry/barangays.csv`) and the neighbour table (`data/registry/barangay_adjacency.csv`) | The `area_crs` field (square metres, converted to km²) of `data/bgysubmuns-municity-500503000.0.01.json` from [faeldon/philippines-json-maps](https://github.com/faeldon/philippines-json-maps) (PSGC 3Q 2026), built from faeldon/philippines-psgc-shapefiles v1.0.1. | MIT |
 | Barangay population (`population` in `data/registry/barangays.csv`, year 2020) | Philippine Statistics Authority, 2020 Census of Population and Housing, via OCHA Philippines on the Humanitarian Data Exchange ([data.humdata.org/dataset/2020-census-total-population-by-barangay_admin4](https://data.humdata.org/dataset/2020-census-total-population-by-barangay_admin4)). File `2020-census-total-popn-brgy_adm4_new-pcode.xlsx`, sheet "2020 CPH", column "2020 Census Popn", joined on "New 10 digit PSGC". Daraga total: 133,893. | CC BY |
 | Barangay aliases (`data/registry/barangay_aliases.csv`) | Former names from the same census file, column "Bgy_Old names". | CC BY |
 | Daily weather (`data/weather/`) | [Open-Meteo](https://open-meteo.com/) Historical Weather API, model ERA5, fetched 2026-12-02 (see "Weather"). Weather data by Open-Meteo.com, licensed under CC BY 4.0. Contains modified Copernicus Climate Change Service information (ERA5). Changes made: the daily values of two grid cells were averaged, and daily values were aggregated to weeks. | CC BY 4.0 |
