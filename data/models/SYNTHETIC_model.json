@@ -1,0 +1,150 @@
+{
+  "format": 1,
+  "data_label": "SYNTHETIC",
+  "note": "SYNTHETIC: trained on made-up data. The coefficients are not findings.",
+  "model": "L2 logistic regression; probability = sigmoid(intercept + sum(coefficient * (value - mean) / scale))",
+  "features": [
+    "cases_latest",
+    "rate_4w",
+    "change_4w",
+    "neighbour_rate_4w",
+    "season_sin",
+    "season_cos",
+    "rain_1_4",
+    "rain_5_8",
+    "temp_1_4",
+    "temp_5_8",
+    "log_population",
+    "log_density"
+  ],
+  "feature_definitions": {
+    "cases_latest": "cases of the barangay in its latest known week",
+    "rate_4w": "its cases in the latest 4 known weeks, per 1,000 people",
+    "change_4w": "rate_4w minus the same rate for the 4 weeks before",
+    "neighbour_rate_4w": "cases of the neighbouring barangays in each one's latest 4 known weeks, summed, per 1,000 of their summed population (only neighbours whose town has data)",
+    "season_sin": "sine of the day of year of the first target week's start, divided by 365.25, times 2 pi",
+    "season_cos": "cosine of the same angle",
+    "rain_1_4": "mean weekly rain total (mm) over the latest 4 known weather weeks of the town",
+    "rain_5_8": "mean weekly rain total (mm) over the 4 weather weeks before those",
+    "temp_1_4": "mean weekly temperature (C) over the latest 4 known weather weeks",
+    "temp_5_8": "mean weekly temperature (C) over the 4 weather weeks before those",
+    "log_population": "natural logarithm of the 2020 population",
+    "log_density": "natural logarithm of people per square kilometre"
+  },
+  "mean": [
+    0.10073849220732149,
+    0.14538668475125122,
+    0.0006299175142733691,
+    0.1441580590764258,
+    0.009650614600477534,
+    -0.02270507193827278,
+    55.25101825842697,
+    55.60344101123595,
+    27.462038523274476,
+    27.45090790529695,
+    7.61976336207035,
+    7.80960754094377
+  ],
+  "scale": [
+    0.3926833992157277,
+    0.3829488185402774,
+    0.47066576103182867,
+    0.22596641002863893,
+    0.7121661147842385,
+    0.7015773444882849,
+    29.949150115243153,
+    30.108827911104562,
+    0.9614439383886704,
+    0.960331959368879,
+    0.7942154057921818,
+    1.590172769455533
+  ],
+  "coefficients": [
+    0.09549621918572836,
+    -0.00770995777509242,
+    0.035247997023572904,
+    0.37724889758952734,
+    -0.45711056114791915,
+    -1.3192161463360927,
+    0.12129084537165123,
+    0.13768820555034922,
+    -0.008821729359645593,
+    0.3892811831660078,
+    1.29039675630853,
+    0.27299339546651497
+  ],
+  "intercept": -6.995458530493414,
+  "before_calibration": {
+    "coefficients": [
+      0.12227773504489743,
+      -0.009872183234778682,
+      0.04513315058609048,
+      0.4830467754510405,
+      -0.5853053090359719,
+      -1.6891848052633986,
+      0.15530635642110185,
+      0.176302287783233,
+      -0.011295746517237464,
+      0.498453465268194,
+      1.6522831376581901,
+      0.34955325314962965
+    ],
+    "intercept": -3.331620830988454
+  },
+  "calibration": {
+    "method": "Platt scaling on out-of-fold scores",
+    "a": 0.7809779854906901,
+    "b": -4.393536005489232,
+    "note": ""
+  },
+  "regularisation_c": 0.01,
+  "constant_features": [],
+  "cut_offs": null,
+  "label": {
+    "horizon_weeks": 2,
+    "label": "barangay_count",
+    "label_floor": 3,
+    "label_percentile": 90.0,
+    "label_min_history_weeks": 52,
+    "window_weeks": 4
+  },
+  "town_indicator": false,
+  "split_settings": {
+    "min_train_weeks": 156,
+    "refit_weeks": 4,
+    "holdout_weeks": 0,
+    "min_train_positives": 20,
+    "inner_folds": 4
+  },
+  "towns": {
+    "0500503000": {
+      "name": "Daraga",
+      "reporting_delay_weeks": 2,
+      "rows": 19224,
+      "positives": 141,
+      "first_decision_week": "2020-W02",
+      "last_decision_week": "2026-W44"
+    },
+    "0500506000": {
+      "name": "City of Legazpi",
+      "reporting_delay_weeks": 2,
+      "rows": 24920,
+      "positives": 421,
+      "first_decision_week": "2020-W02",
+      "last_decision_week": "2026-W44"
+    }
+  },
+  "inputs_sha256": {
+    "barangay_adjacency.csv": "f6a2b1ddb4c5e52480fabf577d9ff146685d25e807af6056a429b462389df3ec",
+    "barangays.csv": "810c8df88c08059ffc820caf35fd6639bac846693bae65d6784c72fca7f56606",
+    "cases": "fe4ea9d252105d2565e2e7f96d3321db47db7a00c2d9ab525aff4bb2ad387dfb",
+    "towns.csv": "ab1528babcc1278ae8c19ab1874e03ce4968fc55b053138b0df9075107f9e48c",
+    "weather manifest.json": "62ba907e65b4721f0b3dd07d2b41e26dc6518d86364b8bea841361ad3d108a6e"
+  },
+  "versions": {
+    "python": "3.13.7",
+    "numpy": "2.5.5",
+    "pandas": "3.1.2",
+    "scikit-learn": "1.9.1"
+  }
+}

@@ -25,3 +25,6 @@ ADJACENCY_OVERRIDES = REGISTRY_DIR / "barangay_adjacency_overrides.csv"
 ADJACENCY_REPORT = REGISTRY_DIR / "adjacency_check.md"
 
 TOWNS = REGISTRY_DIR / "towns.csv"
+
+MODELS_DIR = DATA / "models"
+REPORTS_DIR = ROOT / "reports"

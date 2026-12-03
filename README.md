@@ -4,7 +4,7 @@ Early-warning decision support for municipal dengue vector control in towns of A
 
 Case data has been requested from both towns. The project works with whichever town's data arrives, and nothing assumes a particular town.
 
-Work in progress. So far: the reusable parts of the first version (priority queue, ranking metrics, CSV reader, officer sign-in and page layout), the barangay registry, the barangay name mapping, the week calendar, the case data format with its loader, SYNTHETIC test data, the stored daily weather with its weekly values, and the barangay neighbour table with Moran's I.
+Work in progress. So far: the reusable parts of the first version (priority queue, ranking metrics, CSV reader, officer sign-in and page layout), the barangay registry, the barangay name mapping, the week calendar, the case data format with its loader, SYNTHETIC test data, the stored daily weather with its weekly values, the barangay neighbour table with Moran's I, and the risk model's training pipeline (run on SYNTHETIC data only).
 
 ## Layout
 
@@ -20,6 +20,7 @@ Work in progress. So far: the reusable parts of the first version (priority queu
 | `tests/fixtures/shared/` | Test cases that Python and TypeScript must both pass |
 | `data/registry/` (neighbours) | `barangay_adjacency.csv` (who neighbours whom), `barangay_adjacency_overrides.csv` (manual changes, each with a reason) and `adjacency_check.md` (the list to check) |
 | `data/weather/` | Daily weather downloaded once from Open-Meteo, with its manifest (see "Weather") |
+| `data/models/` | The model file trained on SYNTHETIC data (no real model is ever committed) |
 | `data/synthetic/` | SYNTHETIC case data (made-up numbers) in the real format, for building and testing |
 | `data/private/` | Real health office data. Excluded by `.gitignore`, never committed |
 
@@ -101,6 +102,23 @@ Real case files go in `data/private/`, which is never committed. Until they arri
 - **Neighbour features:** `model/spatial.py` has `neighbour_sum` and `neighbour_mean`. The model's features are built from them in a later stage, with the rule that only data known at the time is used.
 - **Moran's I** (`model/moran.py`, written by hand with numpy, no PySAL): the global value says whether neighbouring barangays are more alike than chance would give; the local value marks High-High, Low-Low, High-Low and Low-High places. It can be run for one town (`Adjacency.restrict`). P-values come from 999 random permutations with a fixed seed. **The local test is run once per barangay, so about one in twenty looks significant by chance at the 0.05 level.** There is no multiple-testing correction.
 - **Synthetic data:** the synthetic outbreaks spread to nearby barangays by construction, so a spatial pattern in them shows only that the code runs.
+
+## Risk model
+
+```
+.venv\Scripts\python -m model.run_model
+```
+
+Takes about 8 minutes on the SYNTHETIC data. It builds the rows, runs the walk-forward folds, prints fold sizes and positive counts per town, and writes `data/models/SYNTHETIC_model.json` plus tables in `reports/` (git-ignored). **It reports no performance figures; evaluation is a later stage, and nothing learned from SYNTHETIC data is a finding.** With real data (`--cases data/private/<file>.csv --label REAL`) every output stays in `data/private/`. Separate files from two towns are given by repeating `--cases`, with `--delay` (and `--town` for a file without a `municipality` column) once per file, in order; each town's delay is recorded from the data. Read the tables in `reports/` with town and barangay codes as text (for example `dtype=str`), or the leading zero is lost.
+
+- **One row** per barangay and decision week o (made at the end of week o). A value is used only if it was already known at o: case counts after their file's reporting delay (2 weeks by default), weather after 1 week.
+- **Target:** the next 2 weeks. **Label (placeholder until the health offices give their outbreak thresholds):** at least 3 cases in those weeks and more than the barangay's own usual high (90th percentile of its earlier two-week totals, with at least 52 weeks of history). An alternative purok label needs purok rows for every barangay.
+- **Features (12):** the barangay's latest cases and 4-week rate and its change; neighbours' 4-week rate (summed cases over summed population, only neighbours whose town has data); season; the town's rain and temperature over the last 4 and the 4 earlier known weeks; population and density. A row missing any of them is dropped. A town indicator can be switched on for comparison (off by default).
+- **One model for every town with data.** Weather is the same for all barangays of a town, so it can shift risk but not change their order within a town; Daraga and Legazpi have identical weather.
+- **Walk-forward folds:** training uses only rows whose label was already known. Defaults: 156 weeks of minimum training, refit every 4 weeks, nothing held back, at least 20 positive training rows. All are settings, to be decided again when real data arrives.
+- **Models:** L2 logistic regression with balanced class weights, its strength chosen inside the training window, calibrated on out-of-fold scores and folded into the coefficients; gradient boosting as a benchmark that stays in Python.
+- **Model file:** feature order, scaling, coefficients, intercept, calibration, label and split settings, each town's delay and training window, input file hashes and library versions. Risk cut-offs are empty until a later stage. `tests/fixtures/shared/model_predict.json` and `model_features_case.json` are for checking the app's calculation against Python.
+- **Scores:** barangays are ranked within their own town. A "top" mark appears only where weekly capacity is set (Daraga 3).
 
 ## Weather
 

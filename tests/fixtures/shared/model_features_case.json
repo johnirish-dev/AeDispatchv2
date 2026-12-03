@@ -1,0 +1,87 @@
+{
+  "about": "One barangay's features from a tiny made-up history, worked out by hand (the season sine and cosine evaluated from their formula). For checking any implementation of the feature definitions.",
+  "first_week": "2023-W01",
+  "decision_week": "2023-W10",
+  "reporting_delay_weeks": 2,
+  "weather_delay_weeks": 1,
+  "barangay": {
+    "population": 2000,
+    "area_km2": 2.0,
+    "weekly_cases": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11
+    ]
+  },
+  "neighbours": [
+    {
+      "population": 4000,
+      "area_km2": 2.0,
+      "weekly_cases": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    }
+  ],
+  "weekly_rain_mm": [
+    0,
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80,
+    90,
+    100,
+    110
+  ],
+  "weekly_mean_temperature_c": [
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31
+  ],
+  "expected": {
+    "cases_latest": 7,
+    "rate_4w": 11.0,
+    "change_4w": 8.0,
+    "neighbour_rate_4w": 1.0,
+    "season_sin": 0.945320046913132,
+    "season_cos": 0.3261441535642696,
+    "rain_1_4": 65.0,
+    "rain_5_8": 25.0,
+    "temp_1_4": 26.5,
+    "temp_5_8": 22.5,
+    "log_population": 7.600902459542082,
+    "log_density": 6.907755278982137
+  }
+}
