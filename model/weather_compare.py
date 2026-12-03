@@ -1,9 +1,8 @@
-"""How closely do the weather series of places far apart in Daraga agree?
+"""How closely do the stored weather series agree, and what does each town's series look like?
 
-Evidence for the "weather stays municipal" decision. Compares the stored series (the
-population-weighted centre "main", the northernmost and southernmost barangay centroids)
-and Daraga's municipal series, which is the average of "main" and "south" and is the only
-one the model uses. Day by day and week by week. Reads stored files only.
+The series "main", "north" and "south" were downloaded at Daraga points (its population-weighted
+centre and its northernmost and southernmost centroids). Each town's own series is the average of
+the two ERA5 grid cells nearest its centre (see the manifest). Reads stored files only.
 
     .venv\\Scripts\\python -m model.weather_compare
 """
@@ -17,7 +16,7 @@ from model import paths
 from model.weather import MUNICIPAL_METHOD, StoredMunicipalWeather, StoredOpenMeteo, WET_DAY_MM, weekly_weather
 from model.week_calendar import WeekCalendar
 
-PAIRS = [("main", "south"), ("main", "north"), ("north", "south"), ("municipal", "main"), ("municipal", "south"), ("municipal", "north")]
+PAIRS = [("main", "south"), ("main", "north"), ("north", "south")]
 DAILY = [("precip_mm", "rain (mm)"), ("tmean_c", "mean temperature (C)"), ("tmin_c", "minimum temperature (C)"), ("tmax_c", "maximum temperature (C)")]
 WEEKLY = [("precip_total_mm", "weekly rain total (mm)"), ("wet_days", "wet days per week"), ("tmean_c", "weekly mean temperature (C)")]
 
@@ -49,23 +48,40 @@ def table(rows: list[dict]) -> list[str]:
     return out
 
 
+def _town_agreement(town_daily: dict, manifest_towns: dict) -> list[str]:
+    codes = sorted(town_daily)
+    out = []
+    for i, a in enumerate(codes):
+        for b in codes[i + 1 :]:
+            same = town_daily[a].equals(town_daily[b])
+            out.append(f"- {manifest_towns[a]['name']} and {manifest_towns[b]['name']}: " + ("**identical weather** (the same two grid cells)." if same else "different series."))
+    return out or ["- Only one town."]
+
+
 def build_report() -> str:
     calendar = WeekCalendar.load(paths.WEEK_CALENDAR)
     sources = {s: StoredOpenMeteo(s) for s in ("main", "north", "south")}
     daily = {s: src.daily() for s, src in sources.items()}
-    daily["municipal"] = StoredMunicipalWeather().daily()
+    manifest_towns = sources["main"].manifest["town_series"]
+    town_daily = {code: StoredMunicipalWeather(code).daily() for code in sorted(manifest_towns)}
     weekly = {s: weekly_weather(d, calendar) for s, d in daily.items()}
     manifest = sources["main"].manifest
 
     lines = [
-        "# Weather agreement across Daraga",
+        "# Weather agreement",
         "",
         f"Source: {manifest['source']}, model `{manifest['model']}`, time zone {manifest['timezone']}, fetched {manifest['date_fetched_utc']}.",
         f"Days: {daily['main']['date'].iloc[0]} to {daily['main']['date'].iloc[-1]}. A wet day is {WET_DAY_MM:g} mm or more. {manifest['attribution']}",
         "",
-        "## Daraga's municipal series (the one the model uses)",
+        "## Each town's series (the ones the model uses)",
         "",
         MUNICIPAL_METHOD,
+        "",
+        "| Town | Stored series averaged |",
+        "|---|---|",
+        *[f"| {v['name']} | {' and '.join(v['components'])} |" for _, v in sorted(manifest_towns.items())],
+        "",
+        *_town_agreement(town_daily, manifest_towns),
         "",
         "## The places and the grid points Open-Meteo used",
         "",
@@ -77,12 +93,9 @@ def build_report() -> str:
     cells = {(e["returned_lat"], e["returned_lon"]) for e in manifest["entries"]}
     lines += ["", f"The three places fall in {len(cells)} different grid point(s).", ""]
     for a, b in PAIRS:
-        if "municipal" in (a, b):
-            heading = f"## {a} compared with {b} (the municipal series is the average of main and south)"
-        else:
-            same = (sources[a].entry["returned_lat"], sources[a].entry["returned_lon"]) == (sources[b].entry["returned_lat"], sources[b].entry["returned_lon"])
-            elev = f"{sources[a].entry['returned_elevation_m']:g} m and {sources[b].entry['returned_elevation_m']:g} m"
-            heading = f"## {a} compared with {b}" + (f" (same grid point; elevations {elev})" if same else f" (different grid points; elevations {elev})")
+        same = (sources[a].entry["returned_lat"], sources[a].entry["returned_lon"]) == (sources[b].entry["returned_lat"], sources[b].entry["returned_lon"])
+        elev = f"{sources[a].entry['returned_elevation_m']:g} m and {sources[b].entry['returned_elevation_m']:g} m"
+        heading = f"## {a} compared with {b}" + (f" (same grid point; elevations {elev})" if same else f" (different grid points; elevations {elev})")
         lines += [heading, "", "Daily values:", ""]
         lines += table(compare(daily[a], daily[b], DAILY, "date"))
         lines += ["", "Weekly values (complete weeks):", ""]
@@ -94,9 +107,10 @@ def build_report() -> str:
         "- The grid is about 25 km; Daraga's barangay centroids span 22 km north to south. Two places in the same grid point get the same rain, which says only that this grid cannot separate them.",
         "- Temperature is the exception: two places in the same grid point differ by a near-constant offset (about 1.9 C between main and north) while their week-to-week pattern is identical (correlation 1.000). This looks like a height adjustment: the heights differ by 291 m, and 291 m at the usual 6.5 C per km is about 1.9 C. That is an inference; the documentation read for this stage does not describe such an adjustment.",
         "- Where two places fall in different grid points, the correlation and differences above show how much the weather differs between neighbouring cells. High weekly agreement supports using one municipal series; it is not independent evidence about the true weather in each barangay.",
-        "- The model uses the municipal series, the average of `main` and `south`, because Daraga's population-weighted centre (13.13 N) lies almost midway between those two grid cells and neither cell alone represents it.",
-        "- The municipal series differs from each of its two cells by exactly half the difference between them (for example 5.9 mm of weekly rain, half of 11.7 mm), by construction.",
-        "- Wet days are counted on the averaged daily rain. A day with 1.6 mm in one cell and 0.0 mm in the other averages 0.8 mm and is not a wet day, so the municipal wet-day count is not the average of the two cells' counts.",
+        "- The model uses each town's series, the average of its two nearest grid cells, because a centre can lie between cells (Daraga's, at 13.13 N, lies almost midway) and one cell alone would misrepresent it.",
+        "- A town's series differs from each of its two cells by exactly half the difference between them (for Daraga about 5.9 mm of weekly rain, half of 11.7 mm), by construction.",
+        "- Towns that use the same stored series have identical weather, including the height adjustment of the points the series were requested at (Daraga's). Weather cannot tell such towns apart.",
+        "- Wet days are counted on the averaged daily rain. A day with 1.6 mm in one cell and 0.0 mm in the other averages 0.8 mm and is not a wet day, so a town's wet-day count is not the average of the two cells' counts.",
         "- Limits: ERA5 is about 25 km, so one grid cell is wider than most of Daraga, and none of these comparisons shows the true weather in each barangay. Averaging two cells is a simple compromise, not a measurement.",
         "",
     ]

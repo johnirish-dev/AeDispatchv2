@@ -3,9 +3,9 @@
 This module never touches the network. The files it reads were downloaded once by
 model/download_weather.py and are described in data/weather/manifest.json.
 
-Weather is municipal: one series for the whole of Daraga, the average of the two ERA5 grid
-cells on either side of the population-weighted centre (the stored series "main" and "south").
-It is the same for every barangay, so it can shift overall risk but cannot change the order
+Weather is municipal: one series per town, the average of the two ERA5 grid cells nearest the
+town's population-weighted centre. Towns close together can get the same two cells and so the
+same weather. Within a town it is the same for every barangay, so it can shift overall risk but cannot change the order
 of the barangays. It is computed here in full (every weekly value, every lag) and the model
 chooses a small set from it.
 
@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from abc import ABC, abstractmethod
 from datetime import date, timedelta
 from pathlib import Path
@@ -28,6 +29,7 @@ import pandas as pd
 
 from model import paths
 from model.cases import available_week
+from model.registry import load_registry
 from model.week_calendar import WeekCalendar
 
 SOURCE_NAME = "Open-Meteo Historical Weather API"
@@ -43,16 +45,15 @@ ATTRIBUTION = (
     "Changes made: the daily values of two grid cells were averaged, and daily values were aggregated to weeks."
 )
 
-# Daraga's municipal series: the equal-weight average of two stored series, which come from two different
-# ERA5 grid cells. The population-weighted centre (13.13 N) lies almost midway between the cells at 13.25 N
-# and 13.0 N, and the cells differ by about 12 mm of rain a week, so neither cell alone represents Daraga.
-MUNICIPAL_ID = "municipal"
-MUNICIPAL_COMPONENTS = ("main", "south")
+# Each town's series: the equal-weight average of the stored series of the two ERA5 grid cells nearest the
+# town's population-weighted centre. One cell is about 25 km and a centre can lie between two cells, so a
+# single cell can misrepresent a town. Which stored series each town uses is listed in the manifest.
+ERA5_STEP = 0.25
+CELLS_PER_TOWN = 2
 MUNICIPAL_METHOD = (
-    "Equal-weight average of the daily values of the two ERA5 grid cells on either side of the population-weighted "
-    "centre: series main (13.25 N, 123.75 E) and series south (13.0 N, 123.75 E). Daily precipitation and mean "
-    "temperature are averaged; the daily minimum and maximum temperature are the averages of the two cells' daily "
-    "minimum and maximum. Both raw series are kept unchanged."
+    "Equal-weight average of the daily values of the two ERA5 grid cells (0.25 degrees) nearest the town's "
+    "population-weighted centre. Daily precipitation and mean temperature are averaged; the daily minimum and "
+    "maximum temperature are the averages of the two cells' daily minimum and maximum. The raw series are kept unchanged."
 )
 
 WET_DAY_MM = 1.0
@@ -135,9 +136,9 @@ def load_manifest(path: str | Path = paths.WEATHER_MANIFEST) -> dict:
     if manifest.get("timezone") != TIMEZONE:
         problems.append(f'the manifest time zone is "{manifest.get("timezone")}", expected "{TIMEZONE}"')
     ids = [e["id"] for e in manifest.get("entries", [])]
-    if "main" not in ids or len(set(ids)) != len(ids):
-        problems.append("the manifest must list the series 'main' once, and no id twice")
-    problems += _check_municipal(manifest)
+    if not ids or len(set(ids)) != len(ids):
+        problems.append("the manifest must list at least one series, and no id twice")
+    problems += _check_town_series(manifest, load_registry(paths.BARANGAYS))
     for e in manifest.get("entries", []):
         if e.get("model") != manifest.get("model"):
             problems.append(f'{e["id"]}: model "{e.get("model")}" differs from the manifest model')
@@ -153,23 +154,45 @@ def load_manifest(path: str | Path = paths.WEATHER_MANIFEST) -> dict:
     return manifest
 
 
-def _check_municipal(manifest: dict) -> list[str]:
-    """The municipal series must be defined in the manifest, from the expected two series, in two different grid cells."""
-    section = manifest.get("municipal_series")
-    if not isinstance(section, dict):
-        return ["the manifest does not define the municipal series"]
-    problems = []
-    if tuple(section.get("components", ())) != MUNICIPAL_COMPONENTS:
-        problems.append(f"the municipal series is made from {section.get('components')}, expected {list(MUNICIPAL_COMPONENTS)}")
-    if section.get("method") != MUNICIPAL_METHOD:
-        problems.append("the municipal series method in the manifest differs from the one in the code")
+def town_centre(registry: list, town_psgc: str) -> tuple[float, float]:
+    """The population-weighted average of a town's barangay centroids (latitude, longitude)."""
+    mine = [b for b in registry if b.town_psgc == town_psgc]
+    if not mine:
+        raise WeatherError(f"no barangays are registered for town {town_psgc}")
+    total = sum(b.population for b in mine)
+    return sum(b.lat * b.population for b in mine) / total, sum(b.lon * b.population for b in mine) / total
+
+
+def nearest_nodes(lat: float, lon: float, count: int = CELLS_PER_TOWN) -> list[tuple[float, float]]:
+    """The `count` ERA5 grid points nearest a place, nearest first."""
+    base_lat, base_lon = round(lat / ERA5_STEP), round(lon / ERA5_STEP)
+    shrink = math.cos(math.radians(lat))  # a degree of longitude is shorter than a degree of latitude
+    candidates = [((base_lat + i) * ERA5_STEP, (base_lon + j) * ERA5_STEP) for i in range(-2, 3) for j in range(-2, 3)]
+    return sorted(candidates, key=lambda n: math.hypot(n[0] - lat, (n[1] - lon) * shrink))[:count]
+
+
+def _check_town_series(manifest: dict, registry: list) -> list[str]:
+    """Each town's series must come from exactly the two grid cells nearest its centre."""
+    if manifest.get("municipal_method") != MUNICIPAL_METHOD:
+        return ["the municipal method in the manifest differs from the one in the code"]
+    section = manifest.get("town_series")
+    if not isinstance(section, dict) or not section:
+        return ["the manifest does not define any town's weather series"]
     entries = {e["id"]: e for e in manifest.get("entries", [])}
-    if all(c in entries for c in MUNICIPAL_COMPONENTS):
-        cells = {(entries[c]["returned_lat"], entries[c]["returned_lon"]) for c in MUNICIPAL_COMPONENTS}
-        if len(cells) != len(MUNICIPAL_COMPONENTS):
-            problems.append("the municipal series components come from the same grid cell, so averaging them does nothing")
-    else:
-        problems.append("a municipal series component is not in the manifest")
+    towns = {b.town_psgc for b in registry}
+    problems = []
+    for town, series in section.items():
+        components = series.get("components", [])
+        if town not in towns:
+            problems.append(f"the manifest has a series for {town}, which is not in the registry")
+            continue
+        if len(components) != CELLS_PER_TOWN or any(c not in entries for c in components):
+            problems.append(f"{town}: expected {CELLS_PER_TOWN} stored series, found {components}")
+            continue
+        cells = sorted((entries[c]["returned_lat"], entries[c]["returned_lon"]) for c in components)
+        wanted = sorted(nearest_nodes(*town_centre(registry, town)))
+        if cells != wanted:
+            problems.append(f"{town}: the series cover the grid cells {cells}, but the two nearest its centre are {wanted}")
     return problems
 
 
@@ -186,12 +209,16 @@ def average_daily(frames: list[pd.DataFrame]) -> pd.DataFrame:
 
 
 class StoredMunicipalWeather(WeatherSource):
-    """Daraga's municipal series: the average of the stored `main` and `south` series. Never calls the network."""
+    """One town's series: the average of its two stored grid cells. The town must be named. Never calls the network."""
 
-    def __init__(self, manifest_path: str | Path = paths.WEATHER_MANIFEST):
+    def __init__(self, town_psgc: str, manifest_path: str | Path = paths.WEATHER_MANIFEST):
         self.manifest_path = Path(manifest_path)
-        self.manifest = load_manifest(self.manifest_path)  # checks the definition and the files
-        self.components = [StoredOpenMeteo(c, self.manifest_path) for c in MUNICIPAL_COMPONENTS]
+        self.manifest = load_manifest(self.manifest_path)  # checks the definitions and the files
+        series = self.manifest["town_series"].get(town_psgc)
+        if series is None:
+            nodes = nearest_nodes(*town_centre(load_registry(paths.BARANGAYS), town_psgc))
+            raise WeatherError(f"no stored weather for town {town_psgc}; it needs the grid cells {nodes} (see model/download_weather.py)")
+        self.components = [StoredOpenMeteo(c, self.manifest_path) for c in series["components"]]
 
     def daily(self) -> pd.DataFrame:
         return average_daily([c.daily() for c in self.components])

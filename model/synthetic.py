@@ -1,4 +1,4 @@
-"""SYNTHETIC weekly dengue counts for Daraga, in the same file format as real case data.
+"""SYNTHETIC weekly dengue counts for the registered towns, in the same file format as real case data.
 
 Every number this module produces is made up. It exists so the loaders, features, model and
 evaluation can be built and tested before the real case history arrives. Synthetic results show
@@ -10,7 +10,8 @@ How the counts are made (all settings below are invented, not estimated from any
 - a few outbreaks a year that start in one barangay and spread to nearby barangays (by
   centroid distance) with a lag. Because of this, neighbour features will look useful on
   synthetic data by construction,
-- for a few barangays, the counts are split over made-up puroks.
+- for a few barangays in each town, the counts are split over made-up puroks.
+Outbreaks can cross a town border, since only distance decides how they spread.
 
 The same seed and settings always give the same file.
 """
@@ -47,11 +48,11 @@ SETTINGS = {
     "spread_radius_km": 4.0,
     "spread_scale_km": 1.5,
     "spread_lag_weeks_per_km": 0.6,
-    "purok_barangays": 6,  # the most populous barangays get purok-level rows
+    "purok_barangays": 6,  # the most populous barangays of each town get purok-level rows
     "puroks_per_barangay": (4, 8),
 }
 
-COLUMNS = ["week", "barangay", "purok", "cases", "data_label"]
+COLUMNS = ["week", "municipality", "barangay", "purok", "cases", "data_label"]
 
 
 def distance_km(a: Barangay, b: Barangay) -> float:
@@ -69,7 +70,7 @@ def generate(
     last_week: str,
     settings: dict = SETTINGS,
 ) -> list[list[str | int]]:
-    """Rows in the case file format (week, barangay, purok, cases, data_label), every barangay every week."""
+    """Rows in the case file format (week, municipality, barangay, purok, cases, data_label), every barangay every week."""
     s = settings
     rng = np.random.default_rng(s["seed"])
     weeks = calendar.weeks[calendar.index(first_week) : calendar.index(last_week) + 1]
@@ -115,7 +116,9 @@ def generate(
     base = population / 1000.0 * s["baseline_cases_per_1000_per_week"]
     rows: list[list[str | int]] = []
     order = np.argsort(population)[::-1]
-    purok_set = {int(i) for i in order[: s["purok_barangays"]]}
+    purok_set: set[int] = set()
+    for town in sorted({b.town_psgc for b in registry}):
+        purok_set |= {int(i) for i in [i for i in order if registry[i].town_psgc == town][: s["purok_barangays"]]}
     purok_weights = {}
     for i in sorted(purok_set):
         count = int(rng.integers(s["puroks_per_barangay"][0], s["puroks_per_barangay"][1] + 1))
@@ -129,9 +132,9 @@ def generate(
             if i in purok_set:
                 split = rng.multinomial(int(counts[i]), purok_weights[i])
                 for k, c in enumerate(split, start=1):
-                    rows.append([w.label, b.name, f"Purok {k}", int(c), DATA_LABEL])
+                    rows.append([w.label, b.town, b.name, f"Purok {k}", int(c), DATA_LABEL])
             else:
-                rows.append([w.label, b.name, "", int(counts[i]), DATA_LABEL])
+                rows.append([w.label, b.town, b.name, "", int(counts[i]), DATA_LABEL])
     return rows
 
 
@@ -143,11 +146,11 @@ def write_rows(rows: list[list[str | int]], path: str | Path) -> None:
 
 
 def output_path(first_week: str, last_week: str) -> Path:
-    return paths.SYNTHETIC_DIR / f"SYNTHETIC_daraga_weekly_cases_{first_week}_to_{last_week}.csv"
+    return paths.SYNTHETIC_DIR / f"SYNTHETIC_weekly_cases_{first_week}_to_{last_week}.csv"
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Write SYNTHETIC weekly case counts for Daraga.")
+    parser = argparse.ArgumentParser(description="Write SYNTHETIC weekly case counts for the registered towns.")
     parser.add_argument("--until", help="last week, e.g. 2026-W48 (default: the last complete week)")
     args = parser.parse_args()
     calendar = WeekCalendar.load(paths.WEEK_CALENDAR)
@@ -156,7 +159,7 @@ def main() -> None:
     paths.SYNTHETIC_DIR.mkdir(parents=True, exist_ok=True)
     out = output_path(FIRST_WEEK, last)
     write_rows(rows, out)
-    print(f"Wrote {out.relative_to(paths.ROOT)}: {len(rows):,} rows, {sum(int(r[3]) for r in rows):,} cases. SYNTHETIC, made-up numbers.")
+    print(f"Wrote {out.relative_to(paths.ROOT)}: {len(rows):,} rows, {sum(int(r[4]) for r in rows):,} cases. SYNTHETIC, made-up numbers.")
 
 
 if __name__ == "__main__":

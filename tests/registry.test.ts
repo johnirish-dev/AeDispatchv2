@@ -4,7 +4,8 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { listBarangays, loadBarangays, syncBarangays } from "../src/registry/barangays";
 import { readTable } from "../src/registry/files";
-import { NameMapper, UnmappedNamesError, loadAliases, nameKey } from "../src/registry/names";
+import { NameMapper, TownNames, UnmappedNamesError, loadAliases, nameKey } from "../src/registry/names";
+import { loadTowns, townOf } from "../src/registry/towns";
 import { WeekCalendar, checkCalendar } from "../src/registry/weekCalendar";
 import { emptyDb } from "./helpers";
 
@@ -17,37 +18,52 @@ function tempCopy(text: string): string {
   return file;
 }
 
+const DARAGA = "0500503000";
+const LEGAZPI = "0500506000";
+
 describe("barangay registry file", () => {
   const rows = loadBarangays();
+  const towns = loadTowns();
 
-  it("has 54 barangays with unique 10-digit PSGC codes kept as text", () => {
-    expect(rows).toHaveLength(54);
-    expect(new Set(rows.map((b) => b.psgc)).size).toBe(54);
-    for (const b of rows) expect(b.psgc).toMatch(/^0500503\d{3}$/);
+  it("has each listed town's barangays and 2020 population, with 10-digit PSGC codes kept as text", () => {
+    expect(towns.map((t) => [t.psgc, t.expectedBarangays, t.expectedPopulation])).toEqual([[DARAGA, 54, 133_893], [LEGAZPI, 70, 209_533]]);
+    expect(rows).toHaveLength(towns.reduce((sum, t) => sum + t.expectedBarangays, 0));
+    expect(new Set(rows.map((b) => b.psgc)).size).toBe(rows.length);
+    for (const t of towns) {
+      const mine = rows.filter((b) => b.townPsgc === t.psgc);
+      expect(mine).toHaveLength(t.expectedBarangays);
+      expect(mine.reduce((sum, b) => sum + b.population, 0)).toBe(t.expectedPopulation);
+      for (const b of mine) expect(townOf(b.psgc)).toBe(t.psgc);
+    }
     expect(rows[0].psgc).toBe("0500503001");
   });
 
-  it("totals the 2020 census and keeps the sources", () => {
-    expect(rows.reduce((s, b) => s + b.population, 0)).toBe(133_893);
+  it("keeps the sources and accented names, and the inspector capacity (Legazpi unknown)", () => {
     expect(new Set(rows.map((b) => b.populationYear))).toEqual(new Set([2020]));
     for (const b of rows) {
       expect(b.areaKm2).toBeGreaterThan(0);
       expect(b.populationSource).toContain("PSA 2020");
       expect(b.areaSource).toContain("area_crs");
     }
-  });
-
-  it("keeps accented names", () => {
     expect(rows.find((b) => b.psgc === "0500503050")!.name).toBe("San Vicente Pequeño");
+    expect(towns.map((t) => t.barangaysInspectedPerWeek)).toEqual([3, null]);
   });
 
-  it("refuses a code that lost its leading zero, and a missing population", () => {
+  it("refuses a code that lost its leading zero, a missing value, and a town that is short", () => {
     const text = fs.readFileSync(path.join(process.cwd(), "data", "registry", "barangays.csv"), "utf8");
     expect(() => loadBarangays(tempCopy(text.replace("\n0500503001,", "\n500503001,")))).toThrow(/not a 10-digit PSGC/);
     expect(() => loadBarangays(tempCopy(text.replace(",3190,2020,", ",,2020,")))).toThrow(/not a positive whole number/);
     expect(() => loadBarangays(tempCopy(text.replace("0500503001,Alcala,13.17516,", "0500503001,Alcala,,")))).toThrow(/not a number/);
     const lines = text.trimEnd().split("\n");
-    expect(() => loadBarangays(tempCopy(lines.slice(0, -1).join("\n") + "\n"))).toThrow(/53 barangays, expected 54/);
+    expect(() => loadBarangays(tempCopy(lines.slice(0, -1).join("\n") + "\n"))).toThrow(/City of Legazpi: 69 barangays, expected 70/);
+  });
+
+  it("works with a single town", () => {
+    const text = fs.readFileSync(path.join(process.cwd(), "data", "registry", "barangays.csv"), "utf8").trimEnd().split("\n");
+    for (const town of towns) {
+      const only = [text[0], ...text.slice(1).filter((l) => l.startsWith(town.psgc.slice(0, 7)))].join("\n") + "\n";
+      expect(loadBarangays(tempCopy(only), [town])).toHaveLength(town.expectedBarangays);
+    }
   });
 });
 
@@ -55,7 +71,7 @@ describe("barangay table in the database", () => {
   it("is filled from the file, and a second sync changes nothing", () => {
     const db = emptyDb();
     const rows = loadBarangays();
-    expect(syncBarangays(db, rows)).toEqual({ added: 54, updated: 0 });
+    expect(syncBarangays(db, rows)).toEqual({ added: 124, updated: 0 });
     expect(syncBarangays(db, rows)).toEqual({ added: 0, updated: 0 });
     const stored = listBarangays(db);
     expect(stored).toEqual(rows);
@@ -77,7 +93,7 @@ describe("barangay table in the database", () => {
     const rows = loadBarangays();
     syncBarangays(db, rows);
     expect(() => syncBarangays(db, rows.slice(1))).toThrow(/0500503001/);
-    expect(listBarangays(db)).toHaveLength(54);
+    expect(listBarangays(db)).toHaveLength(124);
   });
 
   it("refuses a code that is not 10 digits", () => {
@@ -90,19 +106,30 @@ describe("barangay table in the database", () => {
 
 describe("name to PSGC mapping", () => {
   const rows = loadBarangays();
-  const mapper = new NameMapper(new Map(rows.map((b) => [b.psgc, b.name])), loadAliases());
+  const names = new TownNames(rows, loadAliases());
 
-  it("maps every official name to its own code, and the keys are unique", () => {
-    for (const b of rows) expect(mapper.map(b.name)).toBe(b.psgc);
-    expect(new Set(rows.map((b) => nameKey(b.name))).size).toBe(54);
+  it("maps every official name to its own code within its town", () => {
+    for (const b of rows) expect(names.map(b.name, b.townPsgc)).toBe(b.psgc);
+    for (const town of loadTowns()) {
+      const mine = rows.filter((b) => b.townPsgc === town.psgc);
+      expect(new Set(mine.map((b) => nameKey(b.name))).size).toBe(mine.length);
+    }
   });
 
-  it.each(shared("names.csv", ["input", "expected_psgc"]))("shared fixture: %j", ({ input, expected_psgc }) => {
-    if (expected_psgc === "ERROR") expect(() => mapper.map(input)).toThrow(UnmappedNamesError);
-    else expect(mapper.map(input)).toBe(expected_psgc);
+  it.each(shared("names.csv", ["town", "input", "expected_psgc"]))("shared fixture: %j", ({ town, input, expected_psgc }) => {
+    if (expected_psgc === "ERROR") expect(() => names.map(input, town)).toThrow(UnmappedNamesError);
+    else expect(names.map(input, town)).toBe(expected_psgc);
+  });
+
+  it("never takes a name from the other town, and needs the town when there are two", () => {
+    expect(names.map("Bagumbayan", DARAGA)).not.toBe(names.map("Bagumbayan", LEGAZPI));
+    expect(() => names.lookup("Bagumbayan")).toThrow(/without its town/);
+    expect(new TownNames(rows.filter((b) => b.townPsgc === DARAGA)).map("Bagumbayan")).toBe("0500503004");
   });
 
   it("lists every unmapped name at once", () => {
+    const mine = rows.filter((b) => b.townPsgc === DARAGA);
+    const mapper = new NameMapper(new Map(mine.map((b) => [b.psgc, b.name])), loadAliases().filter((a) => townOf(a.psgc) === DARAGA));
     try {
       mapper.mapAll(["Alcala", "Nowhere", "Sagpon", "Elsewhere", "Nowhere"]);
       expect.unreachable();

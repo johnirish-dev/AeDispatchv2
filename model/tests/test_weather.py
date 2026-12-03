@@ -10,14 +10,17 @@ import pandas as pd
 import pytest
 
 from model import paths
-from model.download_weather import ENDPOINT, request_url
+from model.download_weather import ENDPOINT, node_id, plan, request_url
+from model.registry import load_registry
+from model.towns import load_towns
 from model.week_calendar import WeekCalendar
 from model.weather import (
-    DAILY_VARIABLES, DEFAULT_LAGS, MODEL, MUNICIPAL_COMPONENTS, MUNICIPAL_METHOD, TIMEZONE, WEATHER_AVAILABILITY_DELAY_WEEKS,
-    WET_DAY_MM, StoredMunicipalWeather, StoredOpenMeteo, WeatherError, add_lags, average_daily, load_manifest, parse_daily, weekly_weather,
+    DAILY_VARIABLES, DEFAULT_LAGS, MODEL, MUNICIPAL_METHOD, TIMEZONE, WEATHER_AVAILABILITY_DELAY_WEEKS,
+    WET_DAY_MM, StoredMunicipalWeather, StoredOpenMeteo, WeatherError, add_lags, average_daily, load_manifest, nearest_nodes, parse_daily, town_centre, weekly_weather,
 )
 
 CALENDAR = WeekCalendar.load(paths.WEEK_CALENDAR)
+DARAGA, LEGAZPI = "0500503000", "0500506000"
 
 
 def response(start="2026-11-16", values=None, days=14, timezone=TIMEZONE, units=None):
@@ -64,7 +67,7 @@ def test_every_stored_series_is_complete_from_2019(manifest):
 
 
 def test_the_municipal_series_is_complete_from_2019(manifest):
-    daily = StoredMunicipalWeather().daily()
+    daily = StoredMunicipalWeather(DARAGA).daily()
     assert daily["date"].iloc[0] == "2019-01-01"
     days = pd.to_datetime(daily["date"])
     assert (days.diff().dropna() == pd.Timedelta(days=1)).all()
@@ -73,7 +76,7 @@ def test_the_municipal_series_is_complete_from_2019(manifest):
 
 
 def test_values_are_plausible_for_daraga():
-    daily = StoredMunicipalWeather().daily()
+    daily = StoredMunicipalWeather(DARAGA).daily()
     assert daily["precip_mm"].between(0, 600).all()
     assert daily["tmean_c"].between(15, 35).all()
     assert (daily["tmin_c"] <= daily["tmean_c"]).all() and (daily["tmean_c"] <= daily["tmax_c"]).all()
@@ -198,7 +201,7 @@ def test_the_availability_delay_is_one_week_and_a_setting():
 
 
 def test_the_real_weekly_table_is_complete_and_ends_before_the_last_day():
-    daily = StoredMunicipalWeather().daily()
+    daily = StoredMunicipalWeather(DARAGA).daily()
     weekly = weekly_weather(daily, CALENDAR)
     # 2019-W01 starts on Monday 2018-12-31 but the download starts on 2019-01-01, so that week is partial and left out
     assert weekly["week_label"].iloc[0] == "2019-W02"
@@ -212,7 +215,7 @@ def test_the_real_weekly_table_is_complete_and_ends_before_the_last_day():
 # ---- the municipal series: the average of two grid cells --------------------------------------------
 
 def test_the_municipal_series_is_the_average_of_main_and_south_for_every_variable():
-    main, south, municipal = StoredOpenMeteo("main").daily(), StoredOpenMeteo("south").daily(), StoredMunicipalWeather().daily()
+    main, south, municipal = StoredOpenMeteo("main").daily(), StoredOpenMeteo("south").daily(), StoredMunicipalWeather(DARAGA).daily()
     assert municipal["date"].tolist() == main["date"].tolist() == south["date"].tolist()
     for column in ("precip_mm", "tmean_c", "tmin_c", "tmax_c"):  # min and max are the average of the cells' min and max
         expected = (main[column] + south[column]) / 2
@@ -222,13 +225,42 @@ def test_the_municipal_series_is_the_average_of_main_and_south_for_every_variabl
 
 def test_both_raw_series_are_kept_and_the_method_is_recorded(manifest):
     assert {e["id"] for e in manifest["entries"]} >= {"main", "south", "north"}
-    section = manifest["municipal_series"]
-    assert section["components"] == list(MUNICIPAL_COMPONENTS) == ["main", "south"]
-    assert section["method"] == MUNICIPAL_METHOD
-    assert "Equal-weight average" in section["method"] and "minimum and maximum" in section["method"]
+    assert manifest["municipal_method"] == MUNICIPAL_METHOD
+    assert "Equal-weight average" in MUNICIPAL_METHOD and "minimum and maximum" in MUNICIPAL_METHOD
+    assert {code: s["components"] for code, s in manifest["town_series"].items()} == {DARAGA: ["main", "south"], LEGAZPI: ["main", "south"]}
+
+
+def test_each_town_uses_the_two_grid_cells_nearest_its_centre(manifest):
+    registry = load_registry(paths.BARANGAYS)
     entries = {e["id"]: e for e in manifest["entries"]}
-    cells = {(entries[c]["returned_lat"], entries[c]["returned_lon"]) for c in MUNICIPAL_COMPONENTS}
-    assert cells == {(13.25, 123.75), (13.0, 123.75)}
+    assert town_centre(registry, DARAGA) == pytest.approx((13.1308, 123.7031), abs=1e-4)
+    for code, series in manifest["town_series"].items():
+        cells = {(entries[c]["returned_lat"], entries[c]["returned_lon"]) for c in series["components"]}
+        assert cells == set(nearest_nodes(*town_centre(registry, code))) == {(13.25, 123.75), (13.0, 123.75)}
+
+
+def test_daraga_and_legazpi_have_identical_weather():
+    assert StoredMunicipalWeather(DARAGA).daily().equals(StoredMunicipalWeather(LEGAZPI).daily())
+
+
+def test_a_town_without_stored_weather_says_which_cells_it_needs():
+    with pytest.raises(WeatherError, match="no registered|no barangays"):
+        StoredMunicipalWeather("0500501000")
+
+
+def test_the_nearest_grid_cells():
+    assert nearest_nodes(13.1308, 123.7031) == [(13.25, 123.75), (13.0, 123.75)]
+    assert nearest_nodes(13.02, 123.52) == [(13.0, 123.5), (13.0, 123.75)]
+
+
+def test_only_cells_nobody_has_are_planned_for_download(manifest):
+    registry, towns = load_registry(paths.BARANGAYS), load_towns()
+    series, missing = plan(manifest, registry, towns)
+    assert missing == [] and series == {DARAGA: ["main", "south"], LEGAZPI: ["main", "south"]}
+    only_main = {**manifest, "entries": [e for e in manifest["entries"] if e["id"] == "main"], "town_series": {}}
+    series, missing = plan(only_main, registry, towns)
+    assert series == {} and missing == [(13.0, 123.75)]  # asked once, although both towns need it
+    assert node_id(missing[0]) == "cell_13.00_123.75"
 
 
 def test_averaging_is_by_hand_correct_and_needs_the_same_days():
@@ -250,34 +282,26 @@ def test_wet_days_are_counted_on_the_averaged_rain():
     assert weekly_weather(average_daily([one_cell, other]), CALENDAR).iloc[0]["wet_days"] == 0  # 0.8 mm average is not a wet day
 
 
-def test_a_manifest_that_changes_the_municipal_definition_is_refused(manifest):
+def test_a_manifest_that_changes_the_town_series_is_refused(manifest):
+    def north_for_south(m):
+        m["town_series"][DARAGA]["components"] = ["main", "north"]  # the same grid cell twice
+
     for change, message in [
-        (lambda m: m["municipal_series"].update(components=["main", "north"]), "expected"),
-        (lambda m: m["municipal_series"].update(method="average of everything"), "method"),
-        (lambda m: m.pop("municipal_series"), "does not define"),
+        (north_for_south, "two nearest its centre"),
+        (lambda m: m["town_series"][DARAGA].update(components=["main"]), "expected 2 stored series"),
+        (lambda m: m.update(municipal_method="average of everything"), "method"),
+        (lambda m: m.pop("town_series"), "does not define"),
+        (lambda m: m["town_series"].update({"0500501000": {"components": ["main", "south"]}}), "not in the registry"),
     ]:
         bad = json.loads(json.dumps(manifest))
         change(bad)
-        path = paths.WEATHER_DIR / "_municipal_definition_test.json"
+        path = paths.WEATHER_DIR / "_town_series_test.json"
         path.write_text(json.dumps(bad), encoding="utf-8")
         try:
             with pytest.raises(WeatherError, match=message):
                 load_manifest(path)
         finally:
             path.unlink()
-
-
-def test_two_components_from_the_same_grid_cell_are_refused(manifest):
-    bad = json.loads(json.dumps(manifest))
-    south = next(e for e in bad["entries"] if e["id"] == "south")
-    south["returned_lat"], south["returned_lon"] = 13.25, 123.75
-    path = paths.WEATHER_DIR / "_same_cell_test.json"
-    path.write_text(json.dumps(bad), encoding="utf-8")
-    try:
-        with pytest.raises(WeatherError, match="same grid cell"):
-            load_manifest(path)
-    finally:
-        path.unlink()
 
 
 # ---- lags -------------------------------------------------------------------------------------------

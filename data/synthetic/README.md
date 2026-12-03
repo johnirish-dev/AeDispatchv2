@@ -1,8 +1,8 @@
 # SYNTHETIC data
 
-Everything in this folder is **SYNTHETIC: made-up numbers**. It is not Daraga's dengue case history and must never be presented as real.
+Everything in this folder is **SYNTHETIC: made-up numbers**. It is not any town's dengue case history and must never be presented as real.
 
-`SYNTHETIC_daraga_weekly_cases_2019-W01_to_2026-W48.csv` holds weekly case counts for the 54 barangays from 2019-W01 to 2026-W48, in the same format as real case files. The barangay names are real public names; the counts and the purok names are invented. Every row carries `data_label` = `SYNTHETIC`.
+`SYNTHETIC_weekly_cases_2019-W01_to_2026-W48.csv` holds weekly case counts for the 124 barangays of Daraga and the City of Legazpi from 2019-W01 to 2026-W48, in the same format as real case files, with a `municipality` column. The barangay names are real public names; the counts and the purok names are invented. Every row carries `data_label` = `SYNTHETIC`.
 
 It was made by `model/synthetic.py` with a fixed seed:
 

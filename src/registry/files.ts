@@ -6,6 +6,7 @@ import path from "node:path";
 import { parseDelimited } from "../services/ingestion/csv";
 
 export const REGISTRY_DIR = path.join(__dirname, "..", "..", "data", "registry");
+export const TOWNS_FILE = path.join(REGISTRY_DIR, "towns.csv");
 export const BARANGAYS_FILE = path.join(REGISTRY_DIR, "barangays.csv");
 export const ALIASES_FILE = path.join(REGISTRY_DIR, "barangay_aliases.csv");
 export const WEEK_CALENDAR_FILE = path.join(REGISTRY_DIR, "week_calendar.csv");

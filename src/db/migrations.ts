@@ -40,7 +40,14 @@ CREATE TABLE barangay (
 );
 `;
 
+// More than one town: each barangay records its town. Filled by the registry sync at start-up.
+const TOWNS = `
+ALTER TABLE barangay ADD COLUMN town_psgc TEXT NOT NULL DEFAULT '';
+ALTER TABLE barangay ADD COLUMN town TEXT NOT NULL DEFAULT '';
+`;
+
 export const MIGRATIONS: Migration[] = [
   { name: "001_staff", sql: STAFF },
   { name: "002_registry", sql: REGISTRY },
+  { name: "003_towns", sql: TOWNS },
 ];

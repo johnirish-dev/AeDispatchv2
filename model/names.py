@@ -6,6 +6,8 @@ not a letter or a digit dropped. So "Bañadero", "BANADERO" and "Ba nadero" matc
 the same rule; tests/fixtures/shared/names.csv keeps the two in step.
 
 A name that does not match any barangay or listed alias is an error, never a guess.
+Names are always matched within one town (`TownNames`): two towns may have a barangay
+with the same name, and one must never be taken for the other.
 """
 
 from __future__ import annotations
@@ -100,3 +102,43 @@ class NameMapper:
         if missing:
             raise UnmappedNamesError(missing)
         return [p for p in found if p is not None]
+
+
+class TownNames:
+    """One name table per town. `registry` rows need psgc, name and town_psgc; `towns` need psgc and name."""
+
+    def __init__(self, registry, aliases: Iterable[Alias] = (), towns=()):
+        aliases = list(aliases)
+        known = {b.psgc for b in registry}
+        unknown = [a for a in aliases if a.psgc not in known]
+        if unknown:
+            raise NameTableError("The name table is inconsistent: " + "; ".join(f'alias "{a.alias}" points to unknown PSGC {a.psgc}' for a in unknown))
+        self.town_names = {t.psgc: t.name for t in towns}
+        self._mappers: dict[str, NameMapper] = {}
+        for town in sorted({b.town_psgc for b in registry}):
+            official = {b.psgc: b.name for b in registry if b.town_psgc == town}
+            self._mappers[town] = NameMapper(official, [a for a in aliases if a.psgc in official])
+
+    @property
+    def towns(self) -> list[str]:
+        return sorted(self._mappers)
+
+    def of(self, town_psgc: str) -> NameMapper:
+        try:
+            return self._mappers[town_psgc]
+        except KeyError:
+            raise NameTableError(f"no barangays are registered for town {town_psgc}") from None
+
+    def lookup(self, name: str, town_psgc: str | None = None) -> str | None:
+        """The barangay code for `name` in that town. The town may be left out only when there is just one."""
+        if town_psgc is None:
+            if len(self._mappers) != 1:
+                raise NameTableError(f'cannot match "{name}" without its town: {len(self._mappers)} towns are registered')
+            town_psgc = self.towns[0]
+        return self.of(town_psgc).lookup(name)
+
+    def map(self, name: str, town_psgc: str | None = None) -> str:
+        psgc = self.lookup(name, town_psgc)
+        if psgc is None:
+            raise UnmappedNamesError([name])
+        return psgc

@@ -10,14 +10,16 @@ checked here but not written.
 from __future__ import annotations
 
 from model import paths
-from model.names import NameMapper, load_aliases
+from model.names import TownNames, load_aliases
 from model.registry import build_registry, write_registry
+from model.towns import load_towns
 from model.week_calendar import WeekCalendar, build_calendar, write_calendar
 
 
 def main() -> None:
-    rows = build_registry(paths.CENTROIDS, paths.BOUNDARIES, paths.CENSUS)
-    NameMapper({b.psgc: b.name for b in rows}, load_aliases(paths.ALIASES))  # raises if the aliases do not fit
+    towns = load_towns()
+    rows = build_registry(paths.CENSUS, towns)
+    TownNames(rows, load_aliases(paths.ALIASES), towns)  # raises if the aliases do not fit
 
     paths.REGISTRY_DIR.mkdir(parents=True, exist_ok=True)
     write_registry(rows, paths.BARANGAYS)
@@ -25,8 +27,9 @@ def main() -> None:
     WeekCalendar(weeks)  # raises if the weeks are broken
     write_calendar(weeks, paths.WEEK_CALENDAR)
 
-    total = sum(b.population for b in rows)
-    print(f"{len(rows)} barangays, total population {total:,} ({rows[0].population_year}), total area {sum(b.area_km2 for b in rows):.2f} km2")
+    for t in towns:
+        mine = [b for b in rows if b.town_psgc == t.psgc]
+        print(f"{t.name}: {len(mine)} barangays, population {sum(b.population for b in mine):,} ({mine[0].population_year}), area {sum(b.area_km2 for b in mine):.2f} km2")
     print(f"{len(weeks)} weeks, {weeks[0].label} ({weeks[0].start}) to {weeks[-1].label} ({weeks[-1].end}), PROVISIONAL")
     print(f"Wrote {paths.BARANGAYS.relative_to(paths.ROOT)} and {paths.WEEK_CALENDAR.relative_to(paths.ROOT)}")
 

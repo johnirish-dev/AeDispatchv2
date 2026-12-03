@@ -2,6 +2,7 @@
 // accents removed, lower case, everything that is not a letter or a digit dropped.
 // tests/fixtures/shared/names.csv keeps the two languages in step.
 // A name that matches no barangay and no listed alias is an error, never a guess.
+// Names are matched within one town (TownNames): two towns may use the same barangay name.
 
 import { ALIASES_FILE, readTable } from "./files";
 
@@ -71,5 +72,37 @@ export class NameMapper {
     const missing = [...new Set(names.filter((_, i) => found[i] === undefined))].sort();
     if (missing.length > 0) throw new UnmappedNamesError(missing);
     return found as string[];
+  }
+}
+
+/** One name table per town. A name is never matched across towns. */
+export class TownNames {
+  private readonly mappers = new Map<string, NameMapper>();
+
+  constructor(barangays: readonly { psgc: string; name: string; townPsgc: string }[], aliases: readonly Alias[] = []) {
+    const known = new Set(barangays.map((b) => b.psgc));
+    const unknown = aliases.filter((a) => !known.has(a.psgc));
+    if (unknown.length > 0) throw new Error(`The name table is inconsistent: ${unknown.map((a) => `alias "${a.alias}" points to unknown PSGC ${a.psgc}`).join("; ")}`);
+    for (const town of [...new Set(barangays.map((b) => b.townPsgc))].sort()) {
+      const official = new Map(barangays.filter((b) => b.townPsgc === town).map((b) => [b.psgc, b.name]));
+      this.mappers.set(town, new NameMapper(official, aliases.filter((a) => official.has(a.psgc))));
+    }
+  }
+
+  /** The barangay code for `name` in that town. The town may be left out only when there is just one. */
+  lookup(name: string, townPsgc?: string): string | undefined {
+    if (townPsgc === undefined) {
+      if (this.mappers.size !== 1) throw new Error(`Cannot match "${name}" without its town: ${this.mappers.size} towns are registered.`);
+      townPsgc = [...this.mappers.keys()][0];
+    }
+    const mapper = this.mappers.get(townPsgc);
+    if (!mapper) throw new Error(`No barangays are registered for town ${townPsgc}.`);
+    return mapper.lookup(name);
+  }
+
+  map(name: string, townPsgc?: string): string {
+    const psgc = this.lookup(name, townPsgc);
+    if (psgc === undefined) throw new UnmappedNamesError([name]);
+    return psgc;
   }
 }

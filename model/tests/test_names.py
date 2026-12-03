@@ -1,15 +1,17 @@
 import pytest
 
 from model import paths
-from model.names import Alias, NameMapper, NameTableError, UnmappedNamesError, load_aliases, name_key
+from model.names import Alias, NameMapper, NameTableError, TownNames, UnmappedNamesError, load_aliases, name_key
 from model.registry import load_registry
 from model.tests.fixtures import shared_rows
 
 
+DARAGA, LEGAZPI = "0500503000", "0500506000"
+
+
 @pytest.fixture(scope="module")
-def mapper() -> NameMapper:
-    rows = load_registry(paths.BARANGAYS)
-    return NameMapper({b.psgc: b.name for b in rows}, load_aliases(paths.ALIASES))
+def names() -> TownNames:
+    return TownNames(load_registry(paths.BARANGAYS), load_aliases(paths.ALIASES))
 
 
 def test_name_key():
@@ -19,26 +21,51 @@ def test_name_key():
     assert name_key("") == ""
 
 
-def test_every_official_name_maps_to_itself(mapper):
-    for b in load_registry(paths.BARANGAYS):
-        assert mapper.map(b.name) == b.psgc
+def test_every_official_name_maps_to_itself_within_its_town(names):
+    rows = load_registry(paths.BARANGAYS)
+    for b in rows:
+        assert names.map(b.name, b.town_psgc) == b.psgc
+    for town in names.towns:
+        keys = [name_key(b.name) for b in rows if b.town_psgc == town]
+        assert len(set(keys)) == len(keys)
 
 
-def test_official_keys_are_unique():
-    keys = [name_key(b.name) for b in load_registry(paths.BARANGAYS)]
-    assert len(set(keys)) == len(keys) == 54
-
-
-@pytest.mark.parametrize("row", shared_rows("names.csv"), ids=lambda r: repr(r["input"]))
-def test_shared_name_fixture(mapper, row):
+@pytest.mark.parametrize("row", shared_rows("names.csv"), ids=lambda r: f"{r['town']}-{r['input']!r}")
+def test_shared_name_fixture(names, row):
     if row["expected_psgc"] == "ERROR":
         with pytest.raises(UnmappedNamesError):
-            mapper.map(row["input"])
+            names.map(row["input"], row["town"])
     else:
-        assert mapper.map(row["input"]) == row["expected_psgc"]
+        assert names.map(row["input"], row["town"]) == row["expected_psgc"]
 
 
-def test_map_all_lists_every_unmapped_name_at_once(mapper):
+@pytest.mark.parametrize("shared_name", ["Bagumbayan", "San Roque"])
+def test_a_name_used_in_two_towns_is_never_mixed_up(names, shared_name):
+    daraga, legazpi = names.map(shared_name, DARAGA), names.map(shared_name, LEGAZPI)
+    assert daraga != legazpi and daraga.startswith("0500503") and legazpi.startswith("0500506")
+    with pytest.raises(NameTableError, match="without its town"):
+        names.lookup(shared_name)
+
+
+def test_with_one_town_the_town_may_be_left_out():
+    rows = [b for b in load_registry(paths.BARANGAYS) if b.town_psgc == DARAGA]
+    aliases = [a for a in load_aliases(paths.ALIASES) if a.psgc.startswith("0500503")]
+    assert TownNames(rows, aliases).map("Bagumbayan") == "0500503004"
+
+
+def test_derived_short_forms_follow_the_official_name(names):
+    import re
+
+    registry = {b.psgc: b for b in load_registry(paths.BARANGAYS)}
+    derived = [a for a in load_aliases(paths.ALIASES) if a.source == "derived from the PSA official name"]
+    assert derived
+    for a in derived:
+        number, short = re.match(r"^Bgy\. (\d+) - (.+)$", registry[a.psgc].name).groups()
+        assert a.alias in (short, f"Bgy. {number}", f"Barangay {number}")
+
+
+def test_map_all_lists_every_unmapped_name_at_once(names):
+    mapper = names.of(DARAGA)
     with pytest.raises(UnmappedNamesError) as err:
         mapper.map_all(["Alcala", "Nowhere", "Sagpon", "Elsewhere", "Nowhere"])
     assert err.value.names == ["Elsewhere", "Nowhere"]

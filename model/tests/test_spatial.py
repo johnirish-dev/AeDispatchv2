@@ -6,10 +6,11 @@ import pytest
 from shapely.geometry import box
 
 from model import paths
-from model.build_adjacency import build_report
+from model.build_adjacency import build_all, town_tolerance
 from model.registry import Barangay, load_registry
+from model.towns import load_towns, town_of
 from model.spatial import (
-    ADJACENCY_COLUMNS, ADJACENCY_TOLERANCE_M, TOLERANCE_STATUS, Adjacency, SpatialError, build_adjacency, find_pairs,
+    ADJACENCY_COLUMNS, TOLERANCE_FACTOR, TOLERANCE_STATUS, Adjacency, SpatialError, build_adjacency, find_pairs,
     load_adjacency, load_boundaries, neighbour_mean, neighbour_sum, read_overrides, row_standardised, write_adjacency,
 )
 
@@ -49,7 +50,7 @@ def test_a_gap_of_centimetres_counts_as_touching():
 
 
 def test_neighbours_are_symmetric_and_nobody_is_their_own():
-    adjacency = build_adjacency(squares(), tolerance_m=ADJACENCY_TOLERANCE_M)
+    adjacency = build_adjacency(squares(), tolerance_m=100)
     w = adjacency.matrix()
     assert (w == w.T).all() and not np.diag(w).any()
     assert adjacency.neighbours(A) == sorted([B, C, D])
@@ -119,7 +120,7 @@ def test_a_pair_must_be_in_order_unique_and_known():
 
 def test_the_table_round_trips_through_its_file_with_codes_as_text(tmp_path):
     registry = [barangay(c) for c in squares()]
-    adjacency = build_adjacency(squares(), tolerance_m=ADJACENCY_TOLERANCE_M)
+    adjacency = build_adjacency(squares(), tolerance_m=100)
     path = tmp_path / "adjacency.csv"
     write_adjacency(adjacency, path)
     assert path.read_text(encoding="utf-8").splitlines()[0] == ",".join(ADJACENCY_COLUMNS)
@@ -185,10 +186,47 @@ def test_a_boundary_file_that_does_not_match_the_registry_is_refused(tmp_path):
         load_boundaries(write_boundaries(tmp_path, [feature(A, "Place 1", lonlat(0, 0))]), registry)
 
 
+# ---- a tolerance per town -------------------------------------------------------------------------
+
+def test_each_town_uses_its_own_tolerance_and_a_border_pair_uses_the_larger():
+    first, second, third, fourth = "0500503001", "0500503002", "0500506001", "0500506002"
+    shapes = {first: box(0, 0, 100, 100), second: box(180, 0, 280, 100), third: box(0, 180, 100, 280), fourth: box(180, 180, 280, 280)}
+    tolerances = {"0500503000": 100.0, "0500506000": 50.0}  # every straight gap here is 80 m
+    rows = {(r["psgc_a"], r["psgc_b"]): r for r in build_adjacency(shapes, tolerance_m=tolerances).rows}
+    assert (first, second) in rows  # inside the 100 m town
+    assert (third, fourth) not in rows  # inside the 50 m town
+    assert rows[(first, third)]["basis"].startswith("across a town border, please check; gap at most 100 m")
+    assert "across" not in rows[(first, second)]["basis"]
+    with pytest.raises(SpatialError, match="no neighbour tolerance"):
+        build_adjacency(shapes, tolerance_m={"0500503000": 100.0})
+
+
+def test_the_recorded_tolerances_are_twice_each_towns_largest_border_error():
+    assert TOLERANCE_FACTOR == 2.0
+    towns = load_towns()
+    for t in towns:
+        assert t.neighbour_tolerance_m == town_tolerance(t)
+    assert [t.neighbour_tolerance_m for t in towns] == [129.7, 63.9]
+
+
+# ---- overlapping outlines --------------------------------------------------------------------------
+
+def test_outlines_that_cover_the_same_ground_are_marked_as_overlapping():
+    row = build_adjacency({A: box(0, 0, 100, 100), B: box(80, 0, 200, 100)}, tolerance_m=0).rows[0]
+    assert row["kind"] == "overlap" and row["gap_m"] == 0.0
+
+
+def test_restricting_to_one_group_drops_pairs_that_reach_outside():
+    adjacency = build_adjacency(squares(), tolerance_m=100)
+    part = adjacency.restrict([A, B])
+    assert part.codes == [A, B] and part.neighbours(A) == [B]
+
+
 # ---- the real neighbour table -----------------------------------------------------------------------------------
 
+DARAGA, LEGAZPI = "0500503000", "0500506000"
 REGISTRY = load_registry(paths.BARANGAYS)
-NAME = {b.name: b.psgc for b in REGISTRY}
+CODE = {(b.town_psgc, b.name): b.psgc for b in REGISTRY}
 
 
 @pytest.fixture(scope="module")
@@ -196,34 +234,50 @@ def committed():
     return load_adjacency(paths.ADJACENCY, REGISTRY)
 
 
-def test_every_barangay_has_a_neighbour_and_the_municipality_is_one_piece(committed):
-    assert committed.codes == sorted(b.psgc for b in REGISTRY) and len(committed.codes) == 54
+@pytest.fixture(scope="module")
+def built():
+    return build_all()
+
+
+def pairs_within(adjacency, town):
+    return [r for r in adjacency.rows if town_of(r["psgc_a"]) == town == town_of(r["psgc_b"])]
+
+
+def as_text(rows):
+    return [{k: str(v) for k, v in r.items()} for r in rows]  # the file stores everything as text
+
+
+def test_every_barangay_has_a_neighbour_and_the_towns_connect(committed):
+    assert committed.codes == sorted(b.psgc for b in REGISTRY)
     assert committed.islands() == [] and len(committed.components()) == 1
     w = committed.matrix()
     assert (w == w.T).all() and not np.diag(w).any()
-    assert 2 <= w.sum(axis=1).min() and w.sum(axis=1).max() <= 10
+    cross = [r for r in committed.rows if town_of(r["psgc_a"]) != town_of(r["psgc_b"])]
+    assert (len(pairs_within(committed, DARAGA)), len(pairs_within(committed, LEGAZPI)), len(cross)) == (138, 185, 26)
+    for town in (DARAGA, LEGAZPI):
+        part = committed.restrict([b.psgc for b in REGISTRY if b.town_psgc == town])
+        assert part.islands() == [] and len(part.components()) == 1
+
+
+def test_daraga_alone_gives_the_same_daraga_pairs(committed):
+    only = [b for b in REGISTRY if b.town_psgc == DARAGA]
+    town = next(t for t in load_towns() if t.psgc == DARAGA)
+    alone = build_adjacency(load_boundaries(town.boundary_path(), only), tolerance_m={DARAGA: town.neighbour_tolerance_m})
+    assert as_text(alone.rows) == as_text(pairs_within(committed, DARAGA))
 
 
 def test_a_few_known_neighbours(committed):
-    assert NAME["Sipi"] in committed.neighbours(NAME["Kimantong"])
-    assert NAME["Burgos"] in committed.neighbours(NAME["Kinawitan"])  # a gap of centimetres, counted as touching
-    assert NAME["Mayon"] not in committed.neighbours(NAME["Alcala"])  # far apart
+    assert CODE[(DARAGA, "Sipi")] in committed.neighbours(CODE[(DARAGA, "Kimantong")])
+    assert CODE[(DARAGA, "Burgos")] in committed.neighbours(CODE[(DARAGA, "Kinawitan")])  # a gap of centimetres, counted as touching
+    assert CODE[(LEGAZPI, "Bgy. 54 - Mabinit")] in committed.neighbours(CODE[(DARAGA, "Alcala")])  # across the town border
+    assert CODE[(DARAGA, "Mayon")] not in committed.neighbours(CODE[(DARAGA, "Alcala")])
 
 
-def test_the_committed_table_is_what_the_build_makes(committed):
-    shapes = load_boundaries(paths.BOUNDARIES, REGISTRY)
-    overrides = read_overrides(paths.ADJACENCY_OVERRIDES, set(shapes))
-    rebuilt = build_adjacency(shapes, tolerance_m=ADJACENCY_TOLERANCE_M, overrides=overrides)
-    as_text = lambda rows: [{k: str(v) for k, v in r.items()} for r in rows]  # the file stores everything as text
-    assert as_text(rebuilt.rows) == as_text(committed.rows)
-    assert len(committed.rows) == 137
-
-
-def test_the_review_list_is_committed_and_says_the_tolerance_is_provisional():
+def test_the_committed_table_and_review_list_are_what_the_build_makes(committed, built):
+    registry, _, adjacency, _, report = built
+    assert as_text(adjacency.rows) == as_text(committed.rows)
     text = paths.ADJACENCY_REPORT.read_text(encoding="utf-8")
-    assert TOLERANCE_STATUS == "PROVISIONAL" and "PROVISIONAL" in text
-    shapes = load_boundaries(paths.BOUNDARIES, REGISTRY)
-    adjacency = build_adjacency(shapes, tolerance_m=ADJACENCY_TOLERANCE_M)
-    assert build_report(REGISTRY, shapes, adjacency, [], ADJACENCY_TOLERANCE_M) == text
-    for b in REGISTRY:
+    assert report == text
+    assert TOLERANCE_STATUS == "PROVISIONAL" and "PROVISIONAL" in text and "## Pairs across a town border" in text
+    for b in registry:
         assert f"**{b.name}**" in text

@@ -1,15 +1,19 @@
 """Which barangays are neighbours, and the helpers that build neighbour features.
 
-Neighbours come from the barangay boundary file (data/bgysubmuns-municity-500503000.0.01.json).
-That file is simplified (about 7 corner points per barangay), so a strict "touches" test can
-miss real neighbours: the simplified polygons differ from the true areas by up to 40 percent in
-the crowded town centre. Two barangays are therefore neighbours if the gap between their
-simplified outlines is at most ADJACENCY_TOLERANCE_M metres (queen contiguity: touching at a
+Neighbours come from the boundary files of the towns in data/registry/towns.csv, all together, so
+barangays on either side of a town border can be neighbours. The files are simplified (about 7 corner points per barangay), so a strict "touches" test can
+miss real neighbours: the simplified polygons can differ a lot from the true areas in crowded
+centres. Two barangays are therefore neighbours if the gap between their simplified outlines is at
+most the town's tolerance: TOLERANCE_FACTOR times the town's largest border-error estimate (see
+model/build_adjacency.py), and for a pair across a town border the larger of the two towns'
+tolerances (queen contiguity: touching at a
 single corner counts too). The tolerance is PROVISIONAL until the printed neighbour list has been
 checked by a person. A small override table can add or remove single pairs, each with a reason.
 
 Distances are measured in metres after projecting longitude and latitude with a simple local
-rule (good to a fraction of a percent over Daraga's 22 km), so no mapping package is needed.
+rule (good to a fraction of a percent across Albay's few dozen kilometres), so no mapping package is needed.
+Each town's outlines were simplified separately, so along a town border they can overlap or leave
+small gaps; overlapping pairs are marked "overlap".
 
 Nothing here knows about cases or weeks. Neighbour features for the model are built from these
 helpers in Stage 6, where the leakage guard (what is known at the time) is applied.
@@ -30,15 +34,17 @@ from shapely.geometry.base import BaseGeometry
 
 from model.registry import Barangay, is_psgc
 from model.names import name_key
+from model.towns import town_of
 
-CENTRE_LAT = 13.13  # Daraga, for the local projection
+CENTRE_LAT = 13.13  # for the local projection; changing it would shift every measured gap
 METRES_PER_DEGREE_LAT = 110_574.0  # near 13 N
 METRES_PER_DEGREE_LON = 111_320.0 * math.cos(math.radians(CENTRE_LAT))
-ADJACENCY_TOLERANCE_M = 100.0
+TOLERANCE_FACTOR = 2.0  # tolerance = this times a town's largest border-error estimate
 TOLERANCE_STATUS = "PROVISIONAL"
 NEAR_MISS_FACTOR = 3.0  # pairs up to this many times the tolerance are listed as near misses for review
 TOUCH_M = 0.5  # a gap below this counts as touching: the file's corner points are only good to about this, so a gap of centimetres is noise
 EDGE_MIN_M = 2.0  # sharing at least this much outline means a shared edge, not just a corner
+OVERLAP_MIN_M2 = 100.0  # two outlines covering this much of the same ground are marked as overlapping
 
 ADJACENCY_COLUMNS = ["psgc_a", "psgc_b", "gap_m", "shared_edge_m", "kind", "basis"]
 OVERRIDE_COLUMNS = ["psgc_a", "psgc_b", "action", "reason"]
@@ -54,11 +60,14 @@ class Pair:
     b: str
     gap_m: float
     shared_edge_m: float
+    overlap_m2: float = 0.0
 
     @property
     def kind(self) -> str:
         if self.gap_m >= TOUCH_M:
             return "near"  # not touching: the outlines are a short gap apart
+        if self.overlap_m2 > OVERLAP_MIN_M2:
+            return "overlap"
         return "edge" if self.shared_edge_m >= EDGE_MIN_M else "corner"
 
 
@@ -69,15 +78,19 @@ def project(geometry: BaseGeometry) -> BaseGeometry:
     return scale(geometry, xfact=METRES_PER_DEGREE_LON, yfact=METRES_PER_DEGREE_LAT, origin=(0, 0))
 
 
-def load_boundaries(path: str | Path, registry: list[Barangay]) -> dict[str, BaseGeometry]:
-    """The barangay outlines in metres, keyed by 10-digit PSGC. Stops, listing every problem, if the
-    file does not match the registry (codes and names) or an outline is empty or invalid."""
-    with open(path, encoding="utf-8") as f:
-        data = json.load(f)
+def load_boundaries(files: str | Path | list[Path], registry: list[Barangay]) -> dict[str, BaseGeometry]:
+    """The barangay outlines in metres, keyed by 10-digit PSGC, from one boundary file or several (one per
+    town). Stops, listing every problem, if they do not match the registry (codes and names) or an outline
+    is empty or invalid."""
+    files = [files] if isinstance(files, (str, Path)) else list(files)
+    features = []
+    for path in files:
+        with open(path, encoding="utf-8") as f:
+            features += json.load(f).get("features", [])
     names = {b.psgc: b.name for b in registry}
     problems = []
     out: dict[str, BaseGeometry] = {}
-    for feature in data.get("features", []):
+    for feature in features:
         props = feature.get("properties", {})
         raw = str(props.get("adm4_psgc", "")).strip()
         psgc = raw.zfill(10) if raw.isdigit() else raw
@@ -85,10 +98,10 @@ def load_boundaries(path: str | Path, registry: list[Barangay]) -> dict[str, Bas
             problems.append(f"boundary feature with code {raw!r} is not a PSGC code")
             continue
         if psgc in out:
-            problems.append(f"{psgc} appears twice in the boundary file")
+            problems.append(f"{psgc} appears twice in the boundary files")
             continue
         if psgc not in names:
-            problems.append(f"{psgc} is in the boundary file but not in the registry")
+            problems.append(f"{psgc} is in a boundary file but not in the registry")
             continue
         if name_key(str(props.get("adm4_en", ""))) != name_key(names[psgc]):
             problems.append(f"{psgc}: boundary name {props.get('adm4_en')!r} differs from the registry name {names[psgc]!r}")
@@ -98,9 +111,9 @@ def load_boundaries(path: str | Path, registry: list[Barangay]) -> dict[str, Bas
             continue
         out[psgc] = project(geometry)
     for psgc in sorted(set(names) - set(out)):
-        problems.append(f"{psgc} ({names[psgc]}) has no outline in the boundary file")
+        problems.append(f"{psgc} ({names[psgc]}) has no outline in the boundary files")
     if problems:
-        raise SpatialError("The boundary file does not match the registry:\n  - " + "\n  - ".join(problems))
+        raise SpatialError("The boundary files do not match the registry:\n  - " + "\n  - ".join(problems))
     return out
 
 
@@ -119,7 +132,8 @@ def find_pairs(geometries: dict[str, BaseGeometry], max_gap_m: float) -> list[Pa
             gap = geometries[a].distance(geometries[b])
             if gap < TOUCH_M or gap <= max_gap_m:
                 shared = _shared_edge_m(geometries[a], geometries[b]) if gap < TOUCH_M else 0.0
-                pairs.append(Pair(a, b, 0.0 if gap < TOUCH_M else float(gap), float(shared)))
+                overlap = geometries[a].intersection(geometries[b]).area if gap < TOUCH_M else 0.0
+                pairs.append(Pair(a, b, 0.0 if gap < TOUCH_M else float(gap), float(shared), float(overlap)))
     return pairs
 
 
@@ -159,6 +173,11 @@ class Adjacency:
             i, j = self._index[r["psgc_a"]], self._index[r["psgc_b"]]
             w[i, j] = w[j, i] = 1.0
         return w
+
+    def restrict(self, codes: list[str]) -> "Adjacency":
+        """Only these barangays (for example one town); pairs that reach outside them are dropped."""
+        keep = set(codes)
+        return Adjacency(list(keep), [r for r in self.rows if r["psgc_a"] in keep and r["psgc_b"] in keep])
 
     def islands(self) -> list[str]:
         return [c for c in self.codes if not self._neighbours[c]]
@@ -205,20 +224,36 @@ def read_overrides(path: str | Path, codes: set[str]) -> list[dict]:
     return rows
 
 
+def pair_tolerance(pair: Pair, tolerance_m: float | dict[str, float]) -> float:
+    """The tolerance that applies to a pair: its town's, or the larger of the two across a border."""
+    if not isinstance(tolerance_m, dict):
+        return tolerance_m
+    try:
+        return max(tolerance_m[town_of(pair.a)], tolerance_m[town_of(pair.b)])
+    except KeyError as e:
+        raise SpatialError(f"no neighbour tolerance for town {e.args[0]}") from None
+
+
 def build_adjacency(
     geometries: dict[str, BaseGeometry],
     *,
-    tolerance_m: float = ADJACENCY_TOLERANCE_M,
+    tolerance_m: float | dict[str, float],
     overrides: list[dict] | None = None,
 ) -> Adjacency:
-    """Neighbours from the outlines (gap at most `tolerance_m`), then the manual overrides."""
-    rows = {
-        (p.a, p.b): {
+    """Neighbours from the outlines, then the manual overrides. `tolerance_m` is one number, or one per town
+    (town PSGC -> metres); a pair across a town border uses the larger of the two and is flagged for review."""
+    rows = {}
+    for p in find_pairs(geometries, max(tolerance_m.values()) if isinstance(tolerance_m, dict) else tolerance_m):
+        limit = pair_tolerance(p, tolerance_m)
+        if p.gap_m >= TOUCH_M and p.gap_m > limit:
+            continue
+        basis = f"boundary file, gap at most {limit:g} m"
+        if town_of(p.a) != town_of(p.b):
+            basis = f"across a town border, please check; gap at most {limit:g} m"
+        rows[(p.a, p.b)] = {
             "psgc_a": p.a, "psgc_b": p.b, "gap_m": round(p.gap_m, 1), "shared_edge_m": round(p.shared_edge_m, 1),
-            "kind": p.kind, "basis": f"boundary file, gap at most {tolerance_m:g} m",
+            "kind": p.kind, "basis": basis,
         }
-        for p in find_pairs(geometries, tolerance_m)
-    }
     problems = []
     for o in overrides or []:
         key = (o["psgc_a"], o["psgc_b"])

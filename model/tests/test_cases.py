@@ -3,13 +3,17 @@ import csv
 import pytest
 
 from model import paths
-from model.cases import CaseDataError, available_week, load_weekly_counts
-from model.names import NameMapper, load_aliases
+from model.cases import CaseDataError, available_week, combine, load_weekly_counts
+from model.names import TownNames, load_aliases
 from model.registry import load_registry
 from model.week_calendar import CalendarError, WeekCalendar
 
-REGISTRY = load_registry(paths.BARANGAYS)
-MAPPER = NameMapper({b.psgc: b.name for b in REGISTRY}, load_aliases(paths.ALIASES))
+DARAGA, LEGAZPI = "0500503000", "0500506000"
+BOTH = load_registry(paths.BARANGAYS)
+ALL_NAMES = TownNames(BOTH, load_aliases(paths.ALIASES))
+# Most tests below use a registry of one town; the multi-town behaviour has its own section.
+REGISTRY = [b for b in BOTH if b.town_psgc == DARAGA]
+MAPPER = TownNames(REGISTRY, [a for a in load_aliases(paths.ALIASES) if a.psgc.startswith("0500503")])
 CALENDAR = WeekCalendar.load(paths.WEEK_CALENDAR)
 NAMES = [b.name for b in REGISTRY]
 
@@ -30,7 +34,7 @@ def full_weeks(weeks, cases=0):
 
 def load(path, **kw):
     kw.setdefault("data_label", "SYNTHETIC")
-    return load_weekly_counts(path, registry=REGISTRY, mapper=MAPPER, calendar=CALENDAR, **kw)
+    return load_weekly_counts(path, registry=REGISTRY, names=MAPPER, calendar=CALENDAR, **kw)
 
 
 # ---- a good file ---------------------------------------------------------------------------------
@@ -45,7 +49,7 @@ def test_loads_a_complete_file_and_summarises_it(tmp_path):
     assert "mode complete" in s.describe() and "PROVISIONAL" in s.describe()
     bw = data.barangay_weeks
     assert len(bw) == 108
-    assert bw.iloc[0].to_dict() == {"psgc": "0500503001", "week_label": "2026-W44", "cases": 3, "available_week": "2026-W46", "data_label": "SYNTHETIC"}
+    assert bw.iloc[0].to_dict() == {"psgc": "0500503001", "week_label": "2026-W44", "cases": 3, "available_week": "2026-W46", "data_label": "SYNTHETIC", "town_psgc": DARAGA}
     assert data.purok_weeks.empty and not s.has_puroks
 
 
@@ -195,3 +199,86 @@ def test_the_delay_is_applied_to_every_row(tmp_path, delay):
     pairs = set(zip(data.barangay_weeks.week_label, data.barangay_weeks.available_week))
     assert pairs == {(w, available_week(CALENDAR, w, delay)) for w in ("2026-W52", "2026-W53")}
     assert data.summary.reporting_delay_weeks == delay
+
+
+# ---- more than one town -------------------------------------------------------------------------
+
+def town_rows(town, weeks, cases=0, *, column=True):
+    mine = [b for b in BOTH if b.town_psgc == town]
+    return [[wk, *([mine[0].town] if column else []), b.name, cases] for wk in weeks for b in mine]
+
+
+TOWN_HEADER = ("week", "municipality", "barangay", "cases")
+PLAIN_HEADER = ("week", "barangay", "cases")
+
+
+def load_both(path, **kw):
+    kw.setdefault("data_label", "SYNTHETIC")
+    return load_weekly_counts(path, registry=BOTH, names=ALL_NAMES, calendar=CALENDAR, **kw)
+
+
+@pytest.mark.parametrize("town, size", [(DARAGA, 54), (LEGAZPI, 70)])
+@pytest.mark.parametrize("mode", ["complete", "sparse"])
+def test_a_file_for_one_town_never_fills_the_other_with_zeros(tmp_path, town, size, mode):
+    data = load_both(write(tmp_path, town_rows(town, ["2026-W44", "2026-W45"], 1), header=TOWN_HEADER), mode=mode)
+    assert set(data.barangay_weeks.town_psgc) == {town}
+    assert len(data.barangay_weeks) == 2 * size and data.summary.barangays == size and data.summary.filled_zeros == 0
+    assert data.summary.towns == ((town, "2026-W44", "2026-W45"),)
+
+
+def test_a_file_without_a_town_column_needs_the_town_named(tmp_path):
+    path = write(tmp_path, town_rows(LEGAZPI, ["2026-W45"], column=False), header=PLAIN_HEADER)
+    with pytest.raises(CaseDataError, match="which town"):
+        load_both(path)
+    with pytest.raises(CaseDataError, match="which town"):
+        load_both(path, towns=[DARAGA, LEGAZPI])
+    assert load_both(path, towns=[LEGAZPI]).summary.barangays == 70
+    with pytest.raises(CaseDataError, match="does not match any barangay or alias of Daraga"):
+        load_both(path, towns=[DARAGA])
+    with pytest.raises(ValueError, match="town codes"):
+        load_both(path, towns=["0500501000"])
+
+
+def test_both_towns_in_one_file_each_keep_their_own_range(tmp_path):
+    rows = town_rows(DARAGA, ["2026-W43", "2026-W44", "2026-W45"]) + town_rows(LEGAZPI, ["2026-W45", "2026-W46"])
+    data = load_both(write(tmp_path, rows, header=TOWN_HEADER))
+    assert data.summary.towns == ((DARAGA, "2026-W43", "2026-W45"), (LEGAZPI, "2026-W45", "2026-W46"))
+    assert len(data.barangay_weeks) == 3 * 54 + 2 * 70
+    assert (data.summary.first_week, data.summary.last_week, data.summary.weeks) == ("2026-W43", "2026-W46", 4)
+
+
+def test_the_same_name_in_two_towns_goes_to_the_right_one(tmp_path):
+    rows = [["2026-W45", "Daraga", "Bagumbayan", 5], ["2026-W45", "Legazpi", "Bagumbayan", 7]]
+    data = load_both(write(tmp_path, rows, header=TOWN_HEADER), mode="sparse").barangay_weeks
+    counted = data[data.cases > 0].set_index("psgc").cases.to_dict()
+    assert counted == {"0500503004": 5, "0500506042": 7}
+
+
+def test_town_problems_stop_the_load(tmp_path):
+    rows = town_rows(DARAGA, ["2026-W45"])
+    rows[0][1] = "Camalig"
+    rows[1][1] = ""
+    with pytest.raises(CaseDataError) as err:
+        load_both(write(tmp_path, rows, header=TOWN_HEADER))
+    assert sum("is not a town in towns.csv" in p for p in err.value.problems) == 2
+    path = write(tmp_path, town_rows(DARAGA, ["2026-W45"]), header=TOWN_HEADER)
+    with pytest.raises(CaseDataError, match="which this load does not declare"):
+        load_both(path, towns=[LEGAZPI])
+    with pytest.raises(CaseDataError, match="City of Legazpi: declared, but the file has no rows"):
+        load_both(path, towns=[DARAGA, LEGAZPI])
+
+
+def test_two_files_with_different_ranges_and_delays_are_combined_without_inventing_rows(tmp_path):
+    d = load_both(write(tmp_path, town_rows(DARAGA, ["2026-W44", "2026-W45"], 1), header=TOWN_HEADER, name="d.csv"), reporting_delay_weeks=1)
+    l = load_both(write(tmp_path, town_rows(LEGAZPI, ["2026-W45"], 2), header=TOWN_HEADER, name="l.csv"), reporting_delay_weeks=3, mode="sparse")
+    both = combine([d, l], CALENDAR)
+    s = both.summary
+    assert len(both.barangay_weeks) == 2 * 54 + 70 and s.total_cases == 108 + 140
+    assert (s.mode, s.reporting_delay_weeks) == ("mixed", None) and "differs by file" in s.describe()
+    w45 = both.barangay_weeks[both.barangay_weeks.week_label == "2026-W45"]
+    assert dict(zip(w45.town_psgc, w45.available_week)) == {DARAGA: "2026-W46", LEGAZPI: "2026-W48"}
+    with pytest.raises(CaseDataError, match="in more than one file"):
+        combine([d, d], CALENDAR)
+    real = load_both(write(tmp_path, town_rows(LEGAZPI, ["2026-W45"]), header=TOWN_HEADER, name="r.csv"), data_label="REAL")
+    with pytest.raises(CaseDataError, match="REAL and SYNTHETIC"):
+        combine([d, real], CALENDAR)

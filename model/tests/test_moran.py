@@ -172,11 +172,10 @@ def test_runs_on_the_real_neighbours_with_the_synthetic_cases_but_proves_nothing
     adjacency = load_adjacency(paths.ADJACENCY, registry)
     file = next(paths.SYNTHETIC_DIR.glob("SYNTHETIC_*.csv"))
     cases = pd.read_csv(file, dtype={"week": str, "barangay": str, "purok": str}, keep_default_na=False)
-    last_year = cases[cases["week"].str.startswith("2025")].groupby("barangay")["cases"].sum()
-    population = {b.name: b.population for b in registry}
-    by_code = {b.psgc: b.name for b in registry}
-    rate = np.array([last_year[by_code[c]] / population[by_code[c]] * 1000 for c in adjacency.codes])
+    last_year = cases[cases["week"].str.startswith("2025")].groupby(["municipality", "barangay"])["cases"].sum()
+    by_code = {b.psgc: b for b in registry}
+    rate = np.array([last_year[(by_code[c].town, by_code[c].name)] / by_code[c].population * 1000 for c in adjacency.codes])
     result = global_morans_i(rate, adjacency.matrix())
     assert np.isfinite(result.i) and 0 < result.p_value <= 1
-    assert len(local_morans_i(rate, adjacency.matrix())) == 54
-    assert row_standardised(adjacency.matrix()).sum(axis=1).tolist() == pytest.approx([1.0] * 54)
+    assert len(local_morans_i(rate, adjacency.matrix())) == len(registry)
+    assert row_standardised(adjacency.matrix()).sum(axis=1).tolist() == pytest.approx([1.0] * len(registry))

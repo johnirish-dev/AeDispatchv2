@@ -12,13 +12,22 @@
   ],
   "licence": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)",
   "attribution": "Weather data by Open-Meteo.com (https://open-meteo.com/), licensed under CC BY 4.0. Contains modified Copernicus Climate Change Service information (ERA5). Changes made: the daily values of two grid cells were averaged, and daily values were aggregated to weeks.",
-  "municipal_series": {
-    "id": "municipal",
-    "components": [
-      "main",
-      "south"
-    ],
-    "method": "Equal-weight average of the daily values of the two ERA5 grid cells on either side of the population-weighted centre: series main (13.25 N, 123.75 E) and series south (13.0 N, 123.75 E). Daily precipitation and mean temperature are averaged; the daily minimum and maximum temperature are the averages of the two cells' daily minimum and maximum. Both raw series are kept unchanged."
+  "municipal_method": "Equal-weight average of the daily values of the two ERA5 grid cells (0.25 degrees) nearest the town's population-weighted centre. Daily precipitation and mean temperature are averaged; the daily minimum and maximum temperature are the averages of the two cells' daily minimum and maximum. The raw series are kept unchanged.",
+  "town_series": {
+    "0500503000": {
+      "name": "Daraga",
+      "components": [
+        "main",
+        "south"
+      ]
+    },
+    "0500506000": {
+      "name": "City of Legazpi",
+      "components": [
+        "main",
+        "south"
+      ]
+    }
   },
   "terms_note": "Free use is for non-commercial purposes only; a commercial deployment needs a paid plan or another source.",
   "entries": [
