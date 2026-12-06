@@ -143,11 +143,13 @@ def main(argv: list[str] | None = None) -> None:
         by_year = mine.groupby(mine["origin_week"].str[:4])["y"].sum().astype(int).to_dict()
         print(f"{names[town]}: {int((dataset.rows['town_psgc'] == town).sum()):,} rows, {len(mine):,} labelled, {int(mine['y'].sum())} positive "
               f"(by year {by_year}); {dataset.dropped[town]:,} dropped for a missing feature")
+        for rule, group in mine.groupby("label_rule"):
+            print(f"    label rule {rule}: {len(group):,} rows, {int(group['y'].sum())} positive")
 
     result = run_walk_forward(usable_rows(dataset.rows, split), dataset.features, split)
     run = [f for f in result.folds if not f.skipped]
     print(f"Folds: {len(result.folds)} ({len(run)} run, {len(result.folds) - len(run)} skipped)"
-          + (f", first test week {calendar.weeks[result.folds[0].start].label}" if result.folds else ": too little data to test"))
+          + (f", first test week {calendar.weeks[run[0].start].label}" if run else ": too little data to test"))
     if result.uncalibrated:
         print(f"  {len(result.uncalibrated)} fold(s) could not be calibrated")
 
@@ -174,7 +176,7 @@ def main(argv: list[str] | None = None) -> None:
     # Scores: the out-of-sample fold predictions, plus the final model's view of the latest decision week.
     # each town's own latest week: towns' data can end at different times
     latest = dataset.rows[dataset.rows["origin"] == dataset.rows.groupby("town_psgc")["origin"].transform("max")]
-    latest = latest[["psgc", "town_psgc", "origin", "origin_week", "y"]].assign(
+    latest = latest[["psgc", "town_psgc", "origin", "origin_week", "y", "label_rule"]].assign(
         p_logistic=model.probability(latest[dataset.features].to_numpy(dtype=float)), p_boosting=float("nan"), fold_start=-1, source="final model, latest week",
     )
     folds = result.predictions.assign(source="walk-forward")

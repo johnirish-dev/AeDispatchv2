@@ -186,10 +186,33 @@ def test_the_usual_high_uses_only_past_known_weeks(tmp_path):
 
 
 def test_no_label_without_a_year_of_history(tmp_path):
-    rows = dataset(load_town(tmp_path, D, case_counts(D, START, 100, 1), delay=2, name="d.csv")).rows
+    data = load_town(tmp_path, D, case_counts(D, START, 100, 1), delay=2, name="d.csv")
+    rows = dataset(data, settings=Settings(label_short_history_floor=None)).rows
     early = rows[rows.origin < START + 52 + 1]  # at week o only o-1 weeks are known with a 2-week delay
-    assert early.y.isna().all()
+    assert early.y.isna().all() and set(early.label_rule) == {""}
     assert rows[rows.origin == START + 53].y.notna().all()
+
+
+def test_under_a_year_of_history_the_fallback_label_is_used_and_marked(tmp_path):
+    counts = {(b.psgc, w): 0 for w in range(START, START + 100) for b in REGISTRY if b.town_psgc == D}
+    code = "0500503001"
+    counts[(code, START + 21)] = 2
+    counts[(code, START + 22)] = 1  # 3 cases in weeks 21 and 22
+    counts[(code, START + 31)] = 2  # only 2 cases in weeks 31 and 32
+    data = load_town(tmp_path, D, counts, delay=2, name="d.csv")
+    own = dataset(data).rows
+    own = own[own.psgc == code].set_index("origin")
+    assert own.loc[START + 20, "y"] == 1 and own.loc[START + 30, "y"] == 0
+    assert own.loc[START + 20, "label_rule"] == "short_history_floor" and math.isnan(own.loc[START + 20, "threshold"])
+    assert own.loc[START + 20, "label_known"] == START + 24  # known when the counts are, as under the other rule
+    # at week o the weeks up to o-2 are known, o-1 of them: the rule changes when that reaches 52
+    assert own.loc[START + 52, "label_rule"] == "short_history_floor"
+    assert own.loc[START + 53, "label_rule"] == "usual_high" and own.loc[START + 53, "label_known"] == START + 57
+    assert own.loc[START + 99, "label_rule"] == "" and math.isnan(own.loc[START + 99, "y"])  # target past the data
+    higher = dataset(data, settings=Settings(label_short_history_floor=4)).rows
+    assert higher[(higher.psgc == code) & (higher.origin == START + 20)].y.item() == 0
+    with pytest.raises(FeatureError):
+        Settings(label_short_history_floor=0)
 
 
 def test_the_purok_label_needs_purok_rows_for_every_barangay(tmp_path):

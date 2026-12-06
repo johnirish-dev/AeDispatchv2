@@ -18,10 +18,10 @@ import pandas as pd
 
 @dataclass(frozen=True)
 class SplitSettings:
-    min_train_weeks: int = 156  # distinct decision weeks with a known label needed before the first test
+    min_train_weeks: int = 52  # distinct decision weeks with a known label needed before the first test
     refit_weeks: int = 4
     holdout_weeks: int = 0  # the last N decision weeks are never trained or tested on (0: nothing held back)
-    min_train_positives: int = 20
+    min_train_positives: int = 50  # positive rows a fold needs, or it is skipped
     inner_folds: int = 4
 
     def __post_init__(self):

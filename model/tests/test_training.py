@@ -54,7 +54,7 @@ def test_the_first_fold_waits_for_enough_training_weeks_and_skips_are_recorded(d
 
 
 def test_the_holdout_is_a_setting_and_is_never_used(ds):
-    assert SplitSettings().holdout_weeks == 0 and SplitSettings().min_train_weeks == 156
+    assert SplitSettings().holdout_weeks == 0 and SplitSettings().min_train_weeks == 52 and SplitSettings().min_train_positives == 50
     kept = usable_rows(ds.rows, SplitSettings(holdout_weeks=20))
     assert kept.origin.max() == ds.rows.origin.max() - 20
 

@@ -12,9 +12,12 @@ TARGET. Weeks o+1 and o+2 (`horizon_weeks`).
 LABEL (default "barangay_count"): the two target weeks together have at least `label_floor` cases
 AND more than the barangay's usual high, the `label_percentile`th percentile of its own earlier
 two-week totals whose weeks were all known at o. It needs at least `label_min_history_weeks` of
-known history. The alternative "purok" (any purok with at least `label_floor` cases in the target
-weeks) refuses to run unless every barangay has purok rows. The label is unknown, never 0, when
-the target weeks are past the town's data.
+known history. While a barangay has less than that, the fallback applies: at least
+`label_short_history_floor` cases in the two target weeks (None switches the fallback off, and the
+row then has no label). The alternative "purok" (any purok with at least `label_floor` cases in the
+target weeks) refuses to run unless every barangay has purok rows. The label is unknown, never 0,
+when the target weeks are past the town's data. Each row's `label_rule` says which rule labelled it:
+"usual_high", "short_history_floor", "purok", or empty when it has no label.
 
 FEATURES (see FEATURE_DEFINITIONS). A row missing any of them is dropped, never filled in.
 A town without case data has no rows and contributes nothing to its neighbours' values.
@@ -66,6 +69,7 @@ class Settings:
     label_floor: int = 3
     label_percentile: float = 90.0
     label_min_history_weeks: int = 52
+    label_short_history_floor: int | None = 3  # used under that history; None: no label there
     window_weeks: int = 4
     features: tuple[str, ...] = DEFAULT_FEATURES
     town_indicator: bool = False
@@ -78,11 +82,13 @@ class Settings:
             raise FeatureError(f"unknown or no features: {unknown}")
         if self.horizon_weeks < 1 or self.window_weeks < 1 or self.label_floor < 1:
             raise FeatureError("horizon_weeks, window_weeks and label_floor must be 1 or more")
+        if self.label_short_history_floor is not None and self.label_short_history_floor < 1:
+            raise FeatureError("label_short_history_floor must be 1 or more, or None")
 
 
 @dataclass
 class Dataset:
-    rows: pd.DataFrame  # psgc, town_psgc, origin, origin_week, features..., neighbour_count, threshold, y, label_known
+    rows: pd.DataFrame  # psgc, town_psgc, origin, origin_week, features..., neighbour_count, threshold, y, label_known, label_rule
     features: list[str]
     settings: Settings
     dropped: dict[str, int] = field(default_factory=dict)  # town -> rows dropped for a missing feature
@@ -243,32 +249,35 @@ def build_dataset(
                 continue
             for name in indicator:
                 row[name] = 1.0 if name == f"{TOWN_PREFIX}{town}" else 0.0
-            threshold, y, label_known = _label(panel, b, code, origin, settings, puroks, purok_names)
+            threshold, y, label_known, label_rule = _label(panel, b, code, origin, settings, puroks, purok_names)
             records.append({
                 "psgc": code, "town_psgc": town, "origin": origin, "origin_week": label_week, **row,
                 "neighbour_count": len(with_data), "threshold": threshold, "y": y, "label_known": label_known,
+                "label_rule": label_rule,
             })
     features = [*settings.features, *indicator]
-    columns = ["psgc", "town_psgc", "origin", "origin_week", *features, "neighbour_count", "threshold", "y", "label_known"]
+    columns = ["psgc", "town_psgc", "origin", "origin_week", *features, "neighbour_count", "threshold", "y", "label_known", "label_rule"]
     rows = pd.DataFrame(records, columns=columns).sort_values(["origin", "psgc"], kind="stable").reset_index(drop=True)
     return Dataset(rows, features, settings, dropped, towns)
 
 
-def _label(panel: _Panel, b: int, code: str, origin: int, s: Settings, puroks, purok_names) -> tuple[float, float, float]:
-    """(threshold, label 0/1 or NaN, calendar index from which the label is known or NaN)."""
+def _label(panel: _Panel, b: int, code: str, origin: int, s: Settings, puroks, purok_names) -> tuple[float, float, float, str]:
+    """(threshold, label 0/1 or NaN, calendar index from which the label is known or NaN, rule used)."""
     h = s.horizon_weeks
     target = range(origin + 1, origin + h + 1)
     if target[-1] > panel.last[b]:
-        return math.nan, math.nan, math.nan
+        return math.nan, math.nan, math.nan, ""
     known_at = float(panel.available[target[-1], b])
     if puroks is not None:
         hit = any(sum(puroks[key].get(w, 0) for w in target) >= s.label_floor for key in purok_names[code])
-        return float(s.label_floor), float(hit), known_at
+        return float(s.label_floor), float(hit), known_at, "purok"
     known = panel.available[: origin + 1, b] <= origin
     history = panel.cases[: origin + 1, b][known]
+    total = float(panel.cases[origin + 1 : origin + h + 1, b].sum())
     if len(history) < s.label_min_history_weeks:
-        return math.nan, math.nan, math.nan
+        if s.label_short_history_floor is None:
+            return math.nan, math.nan, math.nan, ""
+        return math.nan, float(total >= s.label_short_history_floor), known_at, "short_history_floor"
     totals = np.convolve(history, np.ones(h), mode="valid")  # overlapping totals of h known weeks (they are consecutive)
     usual_high = float(np.percentile(totals, s.label_percentile))
-    total = float(panel.cases[origin + 1 : origin + h + 1, b].sum())
-    return usual_high, float(total >= s.label_floor and total > usual_high), known_at
+    return usual_high, float(total >= s.label_floor and total > usual_high), known_at, "usual_high"

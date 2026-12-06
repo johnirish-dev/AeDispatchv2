@@ -138,7 +138,7 @@ def fit_boosting(train: pd.DataFrame, features: list[str]) -> HistGradientBoosti
 
 @dataclass
 class WalkForwardResult:
-    predictions: pd.DataFrame  # psgc, town_psgc, origin, origin_week, y, p_logistic, p_boosting, fold_start
+    predictions: pd.DataFrame  # psgc, town_psgc, origin, origin_week, y, label_rule, p_logistic, p_boosting, fold_start
     folds: list[Fold]
     report: pd.DataFrame  # one row per fold and town
     uncalibrated: list[int]  # fold starts whose logistic model could not be calibrated
@@ -162,12 +162,12 @@ def run_walk_forward(rows: pd.DataFrame, features: list[str], settings: SplitSet
         model = fit_logistic(train, features, settings, c_grid)
         if model.calibration_note:
             uncalibrated.append(fold.start)
-        out = test[["psgc", "town_psgc", "origin", "origin_week", "y"]].copy()
+        out = test[["psgc", "town_psgc", "origin", "origin_week", "y", "label_rule"]].copy()
         x = test[features].to_numpy(dtype=float)
         out["p_logistic"] = model.probability(x)
         out["p_boosting"] = fit_boosting(train, features).predict_proba(x)[:, 1] if boosting else np.nan
         out["fold_start"] = fold.start
         predictions.append(out)
-    columns = ["psgc", "town_psgc", "origin", "origin_week", "y", "p_logistic", "p_boosting", "fold_start"]
+    columns = ["psgc", "town_psgc", "origin", "origin_week", "y", "label_rule", "p_logistic", "p_boosting", "fold_start"]
     table = pd.concat(predictions, ignore_index=True) if predictions else pd.DataFrame(columns=columns)
     return WalkForwardResult(table, folds, pd.DataFrame(report), uncalibrated)
