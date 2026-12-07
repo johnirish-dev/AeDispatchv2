@@ -10,7 +10,7 @@ from model import paths
 from model.export import file_sha256, load_model, model_document, output_dirs, predict, scores_table, write_model
 from model.splits import SplitSettings, inner_folds, training_rows, usable_rows, walk_forward
 from model.tests.model_fixtures import CALENDAR, D, L, TOWNS, dataset, two_towns
-from model.train import fit_logistic, run_walk_forward, sigmoid
+from model.train import C_GRID, fit_logistic, grid_edge, run_walk_forward, sigmoid
 
 SETTINGS = SplitSettings(min_train_weeks=30, refit_weeks=4, min_train_positives=10)
 
@@ -178,3 +178,26 @@ def test_real_outputs_only_go_to_the_private_folder():
     model_dir, table_dir = output_dirs("REAL")
     assert model_dir == table_dir and model_dir.is_relative_to(paths.PRIVATE_DIR)
     assert output_dirs("SYNTHETIC") == (paths.MODELS_DIR, paths.REPORTS_DIR)
+
+
+# ---- the regularisation strength at the edge of its grid ----------------------------------------------
+
+def test_an_edge_of_the_grid_is_named_and_a_single_value_has_none():
+    assert grid_edge(0.01, C_GRID) == "lowest" and grid_edge(10.0, C_GRID) == "highest"
+    assert grid_edge(0.1, C_GRID) == "" and grid_edge(1.0, C_GRID) == ""
+    assert grid_edge(0.1, (0.1,)) == "" and grid_edge(10.0, (10.0, 0.01)) == "highest"
+
+
+def test_the_edge_is_recorded_in_the_model_the_folds_and_the_file(ds, tmp_path):
+    train = ds.rows.iloc[training_rows(ds.rows, ds.rows.origin.max())]
+    model = fit_logistic(train, ds.features, SETTINGS, c_grid=(0.1, 0.1000001))
+    assert model.c_edge == grid_edge(model.c, (0.1, 0.1000001)) and model.c_grid == (0.1, 0.1000001)
+    document = model_document(model, train, ds, SETTINGS, data_label="SYNTHETIC", delays={D: 2, L: 3}, inputs={"barangays.csv": paths.BARANGAYS}, towns=TOWNS, calendar=CALENDAR)
+    assert document["regularisation_grid"] == [0.1, 0.1000001] and document["regularisation_c_at_grid_edge"] == (model.c_edge or None)
+    result = run_walk_forward(ds.rows, ds.features, SplitSettings(min_train_weeks=80, refit_weeks=40, min_train_positives=10), boosting=False, c_grid=(0.01, 0.1))
+    run = result.report[result.report.skipped == ""]
+    assert {"c", "c_edge"} <= set(result.report.columns) and run.c.isin([0.01, 0.1]).all()
+    assert set(result.c_edge) == set(run[run.c_edge != ""].fold_start)
+    assert set(result.c_edge.values()) <= {"lowest", "highest"}
+    # a two-value grid has an edge whichever value is chosen
+    assert len(result.c_edge) == run.fold_start.nunique()

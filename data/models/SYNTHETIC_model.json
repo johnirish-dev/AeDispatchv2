@@ -98,6 +98,13 @@
     "note": ""
   },
   "regularisation_c": 0.01,
+  "regularisation_grid": [
+    0.01,
+    0.1,
+    1.0,
+    10.0
+  ],
+  "regularisation_c_at_grid_edge": "lowest",
   "constant_features": [],
   "cut_offs": null,
   "label": {

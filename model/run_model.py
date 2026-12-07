@@ -153,6 +153,11 @@ def main(argv: list[str] | None = None) -> None:
     if result.uncalibrated:
         print(f"  {len(result.uncalibrated)} fold(s) could not be calibrated")
 
+    if result.c_edge:
+        sides = sorted(set(result.c_edge.values()))
+        print(f"WARNING: the regularisation strength C was at the {' and '.join(sides)} value of its grid in {len(result.c_edge)} of {len(run)} folds; "
+              "the best value may lie outside the grid (do not widen it on SYNTHETIC data; see HANDOFF)")
+
     model_dir, table_dir = output_dirs(args.label)
     table_dir.mkdir(parents=True, exist_ok=True)
     if len(result.report):
@@ -184,6 +189,8 @@ def main(argv: list[str] | None = None) -> None:
         if len(frame):
             scores_table(frame, towns, args.label).to_csv(table_dir / f"{args.label}_{name}.csv", index=False, lineterminator="\n")
     print(f"Model: C = {model.c:g}, {'calibrated' if not model.calibration_note else model.calibration_note}; wrote {model_path.relative_to(paths.ROOT)}")
+    if model.c_edge:
+        print(f"WARNING: the final model's C ({model.c:g}) is the {model.c_edge} value of its grid {list(model.c_grid)}; recorded in the model file as regularisation_c_at_grid_edge")
     print(f"Tables in {table_dir.relative_to(paths.ROOT)}. {args.label} data" + (": the figures above show the code runs; they are not findings." if args.label == "SYNTHETIC" else "."))
 
 

@@ -15,7 +15,7 @@ This module computes no performance figures; that is Stage 7.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
@@ -49,6 +49,8 @@ class LogisticModel:
     calibration_b: float
     calibration_note: str  # "" when calibrated, otherwise why not
     constant_features: list[str]
+    c_grid: tuple[float, ...] = C_GRID
+    c_edge: str = ""  # "lowest" or "highest" when C is at that end of its grid, otherwise ""
 
     @property
     def coefficients(self) -> np.ndarray:
@@ -69,6 +71,14 @@ def _standardise(x: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     constant = scale <= 1e-12
     scale = np.where(constant, 1.0, scale)
     return mean, scale, constant
+
+
+def grid_edge(c: float, grid) -> str:
+    """"lowest" or "highest" when `c` is at that end of the grid (a grid of one value has no edge)."""
+    values = sorted(grid)
+    if len(values) < 2:
+        return ""
+    return "lowest" if c == values[0] else "highest" if c == values[-1] else ""
 
 
 def _fit_raw(x: np.ndarray, y: np.ndarray, c: float):
@@ -128,7 +138,7 @@ def fit_logistic(train: pd.DataFrame, features: list[str], settings: SplitSettin
     mean, scale, constant, coef, intercept = _fit_raw(train[features].to_numpy(dtype=float), y, c)
     return LogisticModel(
         list(features), mean, scale, coef, intercept, float(c), a, b, note,
-        [f for f, flat in zip(features, constant) if flat],
+        [f for f, flat in zip(features, constant) if flat], tuple(c_grid), grid_edge(float(c), c_grid),
     )
 
 
@@ -142,14 +152,16 @@ class WalkForwardResult:
     folds: list[Fold]
     report: pd.DataFrame  # one row per fold and town
     uncalibrated: list[int]  # fold starts whose logistic model could not be calibrated
+    c_edge: dict[int, str] = field(default_factory=dict)  # fold start -> "lowest"/"highest", only for folds whose C sat at an edge of its grid
 
 
 def run_walk_forward(rows: pd.DataFrame, features: list[str], settings: SplitSettings, *, boosting: bool = True, c_grid=C_GRID) -> WalkForwardResult:
     folds = walk_forward(rows, settings)
-    predictions, report, uncalibrated = [], [], []
+    predictions, report, uncalibrated, edges = [], [], [], {}
     towns = sorted(rows["town_psgc"].unique())
     for fold in folds:
         train, test = rows.iloc[fold.train], rows.iloc[fold.test]
+        first_row = len(report)
         for town in towns:
             tr, te = train[train["town_psgc"] == town], test[test["town_psgc"] == town]
             report.append({
@@ -162,6 +174,10 @@ def run_walk_forward(rows: pd.DataFrame, features: list[str], settings: SplitSet
         model = fit_logistic(train, features, settings, c_grid)
         if model.calibration_note:
             uncalibrated.append(fold.start)
+        if model.c_edge:
+            edges[fold.start] = model.c_edge
+        for line in report[first_row:]:
+            line["c"], line["c_edge"] = model.c, model.c_edge
         out = test[["psgc", "town_psgc", "origin", "origin_week", "y", "label_rule"]].copy()
         x = test[features].to_numpy(dtype=float)
         out["p_logistic"] = model.probability(x)
@@ -170,4 +186,4 @@ def run_walk_forward(rows: pd.DataFrame, features: list[str], settings: SplitSet
         predictions.append(out)
     columns = ["psgc", "town_psgc", "origin", "origin_week", "y", "label_rule", "p_logistic", "p_boosting", "fold_start"]
     table = pd.concat(predictions, ignore_index=True) if predictions else pd.DataFrame(columns=columns)
-    return WalkForwardResult(table, folds, pd.DataFrame(report), uncalibrated)
+    return WalkForwardResult(table, folds, pd.DataFrame(report), uncalibrated, edges)

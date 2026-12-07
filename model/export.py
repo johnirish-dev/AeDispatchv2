@@ -86,6 +86,8 @@ def model_document(
         "before_calibration": {"coefficients": [float(v) for v in model.raw_coefficients], "intercept": float(model.raw_intercept)},
         "calibration": {"method": "Platt scaling on out-of-fold scores", "a": model.calibration_a, "b": model.calibration_b, "note": model.calibration_note},
         "regularisation_c": model.c,
+        "regularisation_grid": list(model.c_grid),
+        "regularisation_c_at_grid_edge": model.c_edge or None,
         "constant_features": model.constant_features,
         "cut_offs": None,
         "label": {k: v for k, v in asdict(dataset.settings).items() if k.startswith("label") or k in ("horizon_weeks", "window_weeks")},
