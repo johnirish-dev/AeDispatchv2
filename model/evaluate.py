@@ -34,7 +34,7 @@ METHODS = ["model", "model_town", "boosting", "case_only", "weather_only", "last
 EXTRA_K = (4,)  # reported besides a town's capacity
 UNKNOWN_CAPACITY_K = (3, 4, 5)  # for a town whose capacity is not set; not a real capacity
 CODE = ["features.py", "splits.py", "train.py", "baselines.py", "evaluate.py"]
-HEADLINE_RIVALS = ["se1_formula", "last_week"]
+RIVALS = ["se1_formula", "last_week", "case_only", "model_town", "random"]
 
 
 def town_ks(town: Town) -> dict[int, str]:
@@ -132,12 +132,19 @@ def evaluate_scope(ranked: pd.DataFrame, labels: pd.DataFrame, scope: str, towns
         shared = sorted(set().union(*(town_ks(t) for t in towns_in)))
         ks = {k: "all towns ranked separately at this k" for k in shared}
     evaluated = set(zip(ranked["psgc"], ranked["origin"].astype(int)))
-    onsets, censored = rm.find_onsets(labels[labels["psgc"].isin(set(ranked["psgc"]))], evaluated)
+    # censored by the longest window, so every window is judged on the same onsets
+    onsets, censored = rm.find_onsets(labels[labels["psgc"].isin(set(ranked["psgc"]))], evaluated, rm.CENSOR_WEEKS)
     onset_week = np.searchsorted(week_values, np.array([o for _, o, _ in onsets], dtype=int))
 
     out: list[dict] = []
     samples: dict[tuple, dict[str, np.ndarray]] = {}
     points: dict[tuple, dict[str, float]] = {}
+
+    starts = ranked.merge(rm.onset_rows(labels), on=["psgc", "origin"], how="left", validate="one_to_one")
+    kept = starts["keep"].to_numpy(dtype=bool)
+    early = starts[kept].assign(y=starts.loc[kept, "relevant"]).reset_index(drop=True)
+    early_g = rm.grouped(early, week_values)
+    early_keys = rm.tie_keys(len(early), draws)
 
     def add(metric: str, k, method: str, point: float, sample: np.ndarray | None):
         low, high = rm.interval(sample) if sample is not None else (np.nan, np.nan)
@@ -150,40 +157,50 @@ def evaluate_scope(ranked: pd.DataFrame, labels: pd.DataFrame, scope: str, towns
     pair = list(zip(ranked["psgc"], ranked["origin"].astype(int)))
     for method in methods:
         score = ranked[method].to_numpy(dtype=float)
+        early_score = early[method].to_numpy(dtype=float)
         add("pr_auc", "", method, *rm.pr_auc(score, g, keys, counts))
+        add("onset_rows_pr_auc", "", method, *rm.pr_auc(early_score, early_g, early_keys, counts))
         for k in ks:
             precision, ndcg = rm.precision_ndcg(score, g, k, keys)
             add("precision_at_k", k, method, *rm.mean_with_interval(precision, g, counts))
             add("ndcg_at_k", k, method, *rm.mean_with_interval(ndcg, g, counts))
+            precision, ndcg = rm.precision_ndcg(early_score, early_g, k, early_keys)
+            add("onset_rows_precision_at_k", k, method, *rm.mean_with_interval(precision, early_g, counts))
+            add("onset_rows_ndcg_at_k", k, method, *rm.mean_with_interval(ndcg, early_g, counts))
             if not onsets:
                 continue
             tops = [{pair[i] for i in np.flatnonzero(rm.ranks_in_group(score, key, g.group) <= k)} for key in keys]
-            before, at, lead = rm.onset_results(tops, onsets)
             number = np.bincount(onset_week, minlength=g.weeks).astype(float)
-            caught = np.bincount(onset_week, weights=before.mean(axis=0), minlength=g.weeks)
-            lead_sum = np.bincount(onset_week, weights=np.nansum(lead, axis=0) / len(keys), minlength=g.weeks)
-            with np.errstate(invalid="ignore", divide="ignore"):
-                add("onsets_caught_share", k, method, float(caught.sum() / number.sum()), (counts @ caught) / (counts @ number))
-                add("mean_lead_weeks", k, method, float(lead_sum.sum() / caught.sum()) if caught.sum() else np.nan, (counts @ lead_sum) / (counts @ caught))
-            add("onsets_caught_before", k, method, float(before.sum(axis=1).mean()), None)
-            add("onsets_first_in_onset_week", k, method, float(at.sum(axis=1).mean()), None)
-            add("onsets_missed", k, method, float(len(onsets) - before.sum(axis=1).mean() - at.sum(axis=1).mean()), None)
+            for window in (rm.LOOKBACK_WEEKS, *rm.LOOKBACK_ALSO):
+                trimmed = [(code, onset, [w for w in weeks if w >= onset - window]) for code, onset, weeks in onsets]
+                before, at, lead = rm.onset_results(tops, trimmed)
+                caught = np.bincount(onset_week, weights=before.mean(axis=0), minlength=g.weeks)
+                lead_sum = np.bincount(onset_week, weights=np.nansum(lead, axis=0) / len(keys), minlength=g.weeks)
+                with np.errstate(invalid="ignore", divide="ignore"):
+                    add(f"onsets_caught_share_w{window}", k, method, float(caught.sum() / number.sum()), (counts @ caught) / (counts @ number))
+                    add(f"mean_lead_weeks_w{window}", k, method, float(lead_sum.sum() / caught.sum()) if caught.sum() else np.nan,
+                        (counts @ lead_sum) / (counts @ caught))
+                add(f"onsets_caught_before_w{window}", k, method, float(before.sum(axis=1).mean()), None)
+                add(f"onsets_first_in_onset_week_w{window}", k, method, float(at.sum(axis=1).mean()), None)
+                add(f"onsets_missed_w{window}", k, method, float(len(onsets) - before.sum(axis=1).mean() - at.sum(axis=1).mean()), None)
 
     # paired differences, model minus another method, on the same resamples
     for (metric, k), by_method in samples.items():
-        for other in by_method:
-            if other == "model" or "model" not in by_method:
-                continue
-            difference = by_method["model"] - by_method[other]
-            low, high = rm.interval(difference)
-            out.append({"scope": scope, "metric": metric, "k": k, "k_meaning": ks.get(k, ""), "method": "model", "against": other,
-                        "value": points[(metric, k)]["model"] - points[(metric, k)][other], "low": low, "high": high})
+        pairs = [("model", other) for other in by_method if other != "model" and "model" in by_method]
+        if "random" in by_method:
+            pairs += [(method, "random") for method in by_method if method not in ("model", "random")]
+        for first, other in pairs:
+            low, high = rm.interval(by_method[first] - by_method[other])
+            out.append({"scope": scope, "metric": metric, "k": k, "k_meaning": ks.get(k, ""), "method": first, "against": other,
+                        "value": points[(metric, k)][first] - points[(metric, k)][other], "low": low, "high": high})
 
     positives = np.bincount(g.group, weights=g.y)
     facts = {
         "rows": len(ranked), "positives": int(g.y.sum()), "base_rate": float(g.y.mean()), "weeks": g.weeks,
         "town_weeks": len(positives), "town_weeks_with_a_positive": int((positives > 0).sum()),
         "onsets": len(onsets), "censored_onsets": censored, "ks": ks,
+        "onset_rows_relevant": int(early_g.y.sum()), "onset_rows_dropped": int((~kept).sum()),
+        "onset_town_weeks": int((np.bincount(early_g.group, weights=early_g.y) > 0).sum()),
         "first_week": int(week_values[0]), "last_week": int(week_values[-1]),
     }
     return out, facts
@@ -238,11 +255,13 @@ def report(table: pd.DataFrame, facts: dict, run_facts: dict, label: str, calend
         "- **Precision@k and NDCG@k:** positives are rows with label 1; per town and week, averaged over town-weeks with at least one positive. **PR-AUC:** average precision over all pooled rows (a random order gives about the base rate).",
         f"- **Intervals:** 95%, from {rm.RESAMPLES} seeded resamples of whole weeks. Neighbouring weeks are alike and labels overlap by a week, so the true uncertainty is probably wider.",
         "- **Differences:** model minus the other method on the same resamples. An interval wholly above 0 favours the model.",
-        f"- **Onsets:** the first positive week of a run of positive weeks. *Caught before* = in the top k in one of the {rm.LOOKBACK_WEEKS} weeks before it (not reaching back into the previous run); *first in onset week* = in the top k only at the onset decision itself (which still looks 2 weeks ahead); *missed* = neither. Lead time counts only onsets caught before. Censored onsets (window not fully tested) are left out.",
-        f"- **UPRI adaptation:** recent = mean of the latest {baselines.UPRI_RECENT_WEEKS} known weeks; baseline = mean of the {baselines.UPRI_BASELINE_WEEKS} weeks ending {baselines.UPRI_GUARD_WEEKS} weeks before those (layout assumed, not checked against the protocol page). Alarm on at {baselines.UPRI_ON} or more, off below {baselines.UPRI_OFF}. Ranking: alarm on first, then higher ratio. Baseline 0 with recent cases: ratio infinite; baseline 0 and no recent cases: ratio 0; under {baselines.UPRI_NEEDED_WEEKS} known weeks: ranked last. It is an adaptation of a city-level method, not that method.",
+        f"- **Onsets:** the first positive week of a run of positive weeks. *Caught before* = in the top k in one of the W weeks before it (not reaching back into the previous run), with W = {rm.LOOKBACK_WEEKS} as the main window and {', '.join(map(str, rm.LOOKBACK_ALSO))} also shown; *first in onset week* = in the top k only at the onset decision itself (which still looks 2 weeks ahead); *missed* = neither. Lead time counts only onsets caught before and cannot exceed W. The same onsets are used for every W: those without {rm.CENSOR_WEEKS} tested weeks behind them are censored and left out. A random order also catches many onsets, so every catch rate is shown beside random's.",
+        f"- **Onset rows:** a second relevance that judges only the start of outbreaks. Relevant = the onset week and the {rm.ONSET_ROWS_BEFORE} weeks before it (not reaching into the previous run); the later weeks of a run are taken out of the ranking; everything else is not relevant. The stored label and the trained models are unchanged. (SE1's \"new outbreaks\" measure counted only the 2 weeks before a start, not the start week.)",
+        f"- **UPRI detector, our adaptation of a city-level method:** {baselines.UPRI_CITATION}",
+        f"  Recent mean = the latest {baselines.UPRI_RECENT_WEEKS} known weeks; long-term mean = the {baselines.UPRI_BASELINE_WEEKS} weeks ending {baselines.UPRI_GUARD_WEEKS} weeks before those. The page gives no exact offsets; this layout needs {baselines.UPRI_NEEDED_WEEKS} known weeks. Alarm on at a ratio of {baselines.UPRI_ON} or more, off below {baselines.UPRI_OFF}. While the alarm is on the long-term mean is frozen at its activation value; it is released after {baselines.UPRI_RELEASE_OFF_WEEKS} consecutive off weeks.",
+        "  Our additions: an undefined ratio (long-term mean 0, which the page does not cover, or too little history) leaves the alarm off; barangays are ranked alarmed first, then by recent cases.",
         f"- **UPRI rows by case:** {run_facts.get('upri', {})}",
         "- **Weather-only:** all barangays of a town share the weather, so within a town and week it ties everywhere: its Precision@k and NDCG@k are random by construction. Only PR-AUC, which also compares weeks, can differ.",
-        "- **Citation for the detector:** \"Transmission-acceleration dengue outbreak-detection pipeline: a step-by-step computational protocol\", V.1, protocols.io, https://www.protocols.io/view/transmission-acceleration-dengue-outbreak-detectio-j2g9cqbz7 (authors, date and DOI still to be added).",
         "",
     ]
     for (rows_name, scope), info in facts.items():
@@ -254,7 +273,8 @@ def report(table: pd.DataFrame, facts: dict, run_facts: dict, label: str, calend
             f"{info['rows']:,} rows, {info['positives']} positive (base rate {info['base_rate']:.4f}); test weeks "
             f"{calendar.weeks[info['first_week']].label} to {calendar.weeks[info['last_week']].label}; "
             f"{info['town_weeks_with_a_positive']} of {info['town_weeks']} town-weeks have a positive; "
-            f"{info['onsets']} onsets evaluated, {info['censored_onsets']} censored.", "",
+            f"{info['onsets']} onsets evaluated, {info['censored_onsets']} censored. Onset rows: {info['onset_rows_relevant']} relevant, "
+            f"in {info['onset_town_weeks']} town-weeks; {info['onset_rows_dropped']} continuation rows left out.", "",
         ]
         mine = table[(table["rows"] == rows_name) & (table["scope"] == scope)]
         values = mine[mine["against"] == ""]
@@ -263,24 +283,37 @@ def report(table: pd.DataFrame, facts: dict, run_facts: dict, label: str, calend
             hit = frame[(frame["metric"] == metric) & (frame["k"].astype(str) == str(k)) & (frame["method"] == method)]
             return _cell(hit.iloc[0]) if len(hit) else "n/a"
 
+        def against(metric, k, method, other):
+            hit = mine[(mine["metric"] == metric) & (mine["k"].astype(str) == str(k)) & (mine["method"] == method) & (mine["against"] == other)]
+            return _cell(hit.iloc[0]) if len(hit) else "-"
+
         out += [f"### PR-AUC [{label}]", ""]
-        out += _markdown(["method", "PR-AUC"], [[m, get(values, "pr_auc", "", m)] for m in METHODS])
+        out += _markdown(["method", "PR-AUC", "PR-AUC on onset rows"],
+                         [[m, get(values, "pr_auc", "", m), get(values, "onset_rows_pr_auc", "", m)] for m in METHODS])
         for k, meaning in info["ks"].items():
             out += [f"### k = {k} ({meaning}) [{label}]", ""]
-            out += _markdown(["method", "Precision@k", "NDCG@k"], [[m, get(values, "precision_at_k", k, m), get(values, "ndcg_at_k", k, m)] for m in METHODS])
-            if info["onsets"]:
+            names = ("precision_at_k", "ndcg_at_k", "onset_rows_precision_at_k", "onset_rows_ndcg_at_k")
+            out += _markdown(["method", "Precision@k", "NDCG@k", "Precision@k, onset rows", "NDCG@k, onset rows"],
+                             [[m, *[get(values, name, k, m) for name in names]] for m in METHODS])
+            if not info["onsets"]:
+                continue
+            for window in (rm.LOOKBACK_WEEKS, *rm.LOOKBACK_ALSO):
+                out += [f"Onsets, {window}-week look-back" + (" (main)" if window == rm.LOOKBACK_WEEKS else "") + f" [{label}]", ""]
+                share = f"onsets_caught_share_w{window}"
                 body = []
                 for m in METHODS:
-                    count = [get(values, name, k, m) for name in ("onsets_caught_before", "onsets_first_in_onset_week", "onsets_missed")]
-                    body.append([m, *count, get(values, "onsets_caught_share", k, m), get(values, "mean_lead_weeks", k, m)])
-                out += _markdown(["method", "caught before", "first in onset week", "missed", "share caught before", "mean lead (weeks)"], body)
+                    count = [get(values, f"{name}_w{window}", k, m) for name in ("onsets_caught_before", "onsets_first_in_onset_week", "onsets_missed")]
+                    gap = against(share, k, m, "random")
+                    body.append([m, *count, get(values, share, k, m), get(values, share, k, "random"), gap, get(values, f"mean_lead_weeks_w{window}", k, m)])
+                out += _markdown(["method", "caught before", "first in onset week", "missed", "share caught before", "random's share", "method minus random", "mean lead (weeks)"], body)
         out += [f"### Model minus another method [{label}]", ""]
-        body = []
-        for metric, k in [("pr_auc", ""), *[(m, k) for k in info["ks"] for m in ("precision_at_k", "ndcg_at_k", "onsets_caught_share", "mean_lead_weeks")]]:
-            hit = mine[(mine["metric"] == metric) & (mine["k"].astype(str) == str(k)) & (mine["against"] != "")]
-            cells = {line["against"]: _cell(line) for _, line in hit.iterrows()}
-            body.append([metric, str(k), *[cells.get(m, "n/a") for m in [*HEADLINE_RIVALS, "case_only", "model_town"]]])
-        out += _markdown(["metric", "k", *[f"vs {m}" for m in [*HEADLINE_RIVALS, "case_only", "model_town"]]], body)
+        wanted = [("pr_auc", ""), ("onset_rows_pr_auc", "")]
+        for k in info["ks"]:
+            wanted += [(name, k) for name in ("precision_at_k", "ndcg_at_k", "onset_rows_precision_at_k", "onset_rows_ndcg_at_k")]
+            wanted += [(f"onsets_caught_share_w{w}", k) for w in (rm.LOOKBACK_WEEKS, *rm.LOOKBACK_ALSO)]
+            wanted += [(f"mean_lead_weeks_w{rm.LOOKBACK_WEEKS}", k)]
+        out += _markdown(["metric", "k", *[f"vs {m}" for m in RIVALS]],
+                         [[metric, str(k), *[against(metric, k, "model", m) for m in RIVALS]] for metric, k in wanted])
     return "\n".join(out)
 
 

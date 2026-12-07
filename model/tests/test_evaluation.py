@@ -68,7 +68,7 @@ def test_onsets_lookback_and_censoring():
     labels = pd.DataFrame({"psgc": "a", "origin": range(30), "y": 0.0})
     labels.loc[labels.origin.isin([3, 12, 13, 15, 25]), "y"] = 1.0
     evaluated = {("a", w) for w in range(5, 30)}
-    onsets, censored = rm.find_onsets(labels, evaluated)
+    onsets, censored = rm.find_onsets(labels, evaluated, lookback=8)
     # week 3 is before testing; 13 continues the run begun at 12; 15 may look back only to week 14
     assert [(o, w[0]) for _, o, w in onsets] == [(15, 14), (25, 17)] and censored == 1  # 12 would need week 4
     assert rm.find_onsets(labels, {("a", w) for w in range(30)}, lookback=2)[1] == 0
@@ -81,17 +81,52 @@ def test_caught_before_at_onset_and_missed():
     assert before.tolist() == [[1, 0, 0]] and at.tolist() == [[0, 1, 0]] and lead[0, 0] == 2 and math.isnan(lead[0, 1])
 
 
-def test_upri_ratio_and_alarm():
-    history = np.array([1.0] * 26 + [9.0] * 2 + [2.0] * 4)  # baseline 1, guard ignored, recent 2
-    assert baselines.upri_ratio(history) == pytest.approx(2.0)
-    assert baselines.upri_ratio(history[1:]) is None
-    assert baselines.upri_ratio(np.array([0.0] * 28 + [1.0, 0, 0, 0])) == math.inf
-    assert baselines.upri_ratio(np.zeros(32)) == 0
-    assert baselines.upri_state(False, 1.33) and baselines.upri_state(True, 1.0) and not baselines.upri_state(False, 1.0)
-    assert not baselines.upri_state(True, 0.72)
-    order = [baselines.upri_score(True, math.inf), baselines.upri_score(True, 2.0), baselines.upri_score(False, 1.2),
-             baselines.upri_score(False, 0.0), baselines.upri_score(False, None)]
-    assert order == sorted(order, reverse=True) and len(set(order)) == 5
+def run_upri(counts):
+    state, states = baselines.Alarm(), []
+    for week in range(1, len(counts) + 1):
+        state = baselines.upri_step(state, np.array(counts[:week], dtype=float))
+        states.append(state)
+    return states
+
+
+def test_upri_layout_and_activation_freezes_the_long_term_mean():
+    states = run_upri([1.0] * 32 + [3.0] * 3)
+    assert states[30].ratio is None and states[31].ratio == 1 and not states[31].on  # 32 weeks needed
+    # week 33: recent (1+1+1+3)/4 = 1.5 over a long-term mean of 1: on, and the mean is frozen at 1
+    assert states[32].on and states[32].ratio == 1.5 and states[32].frozen == 1
+    assert states[34].frozen == 1 and states[34].ratio == 2.5
+    # the guard: the 2 weeks between the windows do not count
+    assert run_upri([1.0] * 26 + [9.0] * 2 + [2.0] * 4)[-1].ratio == 2
+
+
+def test_upri_releases_the_mean_only_after_8_off_weeks_in_a_row():
+    # on at week 33, then quiet: recent falls below 0.73 and stays there
+    states = run_upri([1.0] * 32 + [5.0] + [0.0] * 20)
+    first_off = next(i for i in range(33, len(states)) if not states[i].on)
+    assert states[first_off].off_weeks == 1 and states[first_off].frozen == 1
+    assert states[first_off + 6].frozen == 1 and states[first_off + 6].off_weeks == 7
+    assert states[first_off + 7].frozen is None and not states[first_off + 7].on
+    # a new rise inside the 8 weeks keeps the frozen value and resets the count
+    again = run_upri([1.0] * 32 + [5.0] + [0.0] * 6 + [8.0])
+    assert not again[-2].on and again[-2].frozen == 1 and again[-1].on and again[-1].frozen == 1 and again[-1].off_weeks == 0
+
+
+def test_upri_undefined_ratio_stays_off_and_the_ranking_order():
+    zero = run_upri([0.0] * 31 + [4.0])[-1]
+    assert zero.ratio is None and not zero.on and zero.recent == 1
+    assert baselines.upri_case(zero, 32) == "undefined_ratio" and baselines.upri_case(zero, 20) == "short_history"
+    A = baselines.Alarm
+    order = [A(on=True, recent=5), A(on=True, recent=1), A(recent=9), A(recent=2, ratio=1.2), A()]
+    scores = [baselines.upri_score(a) for a in order]
+    assert scores == sorted(scores, reverse=True) and len(set(scores)) == 5
+
+
+def test_onset_rows_keep_the_start_of_a_run_and_drop_the_rest():
+    labels = pd.DataFrame({"psgc": "a", "origin": range(12), "y": [1, 0, 0, 0, 0, 1, 1, 1, 0, 1, 0, 0]})
+    out = rm.onset_rows(labels).set_index("origin")
+    # week 0 is a run already under way; 5 and 9 are onsets; 9 may reach back only to 8
+    assert [o for o in range(12) if not out.keep[o]] == [0, 6, 7]
+    assert [o for o in range(12) if out.relevant[o] == 1] == [3, 4, 5, 8, 9]
 
 
 def test_the_se1_score_matches_the_se1_code():
@@ -145,3 +180,5 @@ def test_the_evaluation_and_its_report_on_made_up_scores():
     assert gap.low > 0 and gap.low <= gap.value <= gap.high
     text = report(table, facts, {"upri": {}}, "SYNTHETIC", CALENDAR)
     assert "SYNTHETIC data" in text and "not a real capacity" in text and "vs se1_formula" in text
+    assert "onset rows" in text and "8-week look-back" in text and "Pelitro" in text
+    assert {"onsets_caught_share_w4", "onsets_caught_share_w2", "onsets_caught_share_w8", "onset_rows_pr_auc"} <= set(table.metric)

@@ -7,6 +7,7 @@ model.evaluate; here are the ones that are not.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from datetime import timedelta
 
 import numpy as np
@@ -29,7 +30,7 @@ DEFINITIONS = {
     "case_only": "L2 logistic regression, same folds and fitting, on the barangay's own case history only: cases_latest, rate_4w, change_4w.",
     "weather_only": "L2 logistic regression, same folds and fitting, on rain_1_4, rain_5_8, temp_1_4, temp_5_8 only.",
     "last_week": "No fitting: rank by cases_latest, the barangay's count in its latest known week (week o minus the town's reporting delay).",
-    "upri": "No fitting: adaptation of a city-level transmission-acceleration alarm to a barangay ranking (rule below).",
+    "upri": "No fitting: our adaptation of a city-level transmission-acceleration alarm to barangays: alarmed barangays first, then by recent cases (rule below).",
     "se1_formula": "No fitting: the SE1 fixed-weight score with only case and weather data; household, field and symptom held at what SE1 gives with no data.",
     "random": "Every barangay gets the same score, so the order is decided by the tie rule alone.",
 }
@@ -41,61 +42,83 @@ UPRI_GUARD_WEEKS = 2
 UPRI_BASELINE_WEEKS = 26
 UPRI_ON = 1.33
 UPRI_OFF = 0.73
+UPRI_RELEASE_OFF_WEEKS = 8
 UPRI_NEEDED_WEEKS = UPRI_RECENT_WEEKS + UPRI_GUARD_WEEKS + UPRI_BASELINE_WEEKS
+UPRI_CITATION = (
+    "Pelitro, K. J., Manzano, J. F., Matavia, T. O., Soriano, K., Bilbao, K., Garcia, G. M., Delos Angeles, A. J., "
+    "Lagmay, A. M., & Bandoy, D. J. (2026). Transmission-acceleration dengue outbreak-detection pipeline: a step-by-step "
+    "computational protocol (Version 1). protocols.io. https://dx.doi.org/10.17504/protocols.io.j8nlkz76dl5r/v1 (CC BY 4.0)."
+)
 
 
-def upri_ratio(history: np.ndarray) -> float | None:
-    """Recent mean over baseline mean for a barangay's known weekly counts (oldest first).
-    Layout (assumed until checked against the protocol page): the latest 4 weeks, a gap of 2 weeks,
-    and the 26 weeks before the gap. None with fewer than 32 weeks. A baseline of 0 gives infinity
-    if there are recent cases, else 0."""
-    if len(history) < UPRI_NEEDED_WEEKS:
-        return None
-    recent = float(history[-UPRI_RECENT_WEEKS:].mean())
-    end = len(history) - UPRI_RECENT_WEEKS - UPRI_GUARD_WEEKS
-    baseline = float(history[end - UPRI_BASELINE_WEEKS : end].mean())
-    if baseline == 0:
-        return math.inf if recent > 0 else 0.0
-    return recent / baseline
+@dataclass(frozen=True)
+class Alarm:
+    """The detector after one data week."""
+
+    on: bool = False
+    frozen: float | None = None  # the long-term mean held since the alarm switched on
+    off_weeks: int = 0  # consecutive off weeks while the mean is still held
+    recent: float = 0.0  # mean of the latest 4 weeks
+    ratio: float | None = None  # None when undefined
 
 
-def upri_state(on: bool, ratio: float) -> bool:
-    """The alarm switches on at a ratio of 1.33 or more and off below 0.73; between, it stays as it was."""
-    if ratio >= UPRI_ON:
-        return True
-    if ratio < UPRI_OFF:
-        return False
-    return on
+def upri_step(before: Alarm, history: np.ndarray) -> Alarm:
+    """The detector after the last week of `history` (the barangay's weekly counts, oldest first).
+
+    Layout: recent = the latest 4 weeks; long-term mean = the 26 weeks ending 2 weeks before those
+    (the protocol gives no exact offsets). The alarm switches on at a ratio of 1.33 or more and off
+    below 0.73. Switching on freezes the long-term mean at that week's value; it is released after 8
+    consecutive off weeks. The ratio is undefined with a mean of 0 or fewer than 32 weeks, and then
+    the alarm is off."""
+    recent = float(history[-UPRI_RECENT_WEEKS:].mean()) if len(history) else 0.0
+    baseline = before.frozen
+    if baseline is None and len(history) >= UPRI_NEEDED_WEEKS:
+        end = len(history) - UPRI_RECENT_WEEKS - UPRI_GUARD_WEEKS
+        baseline = float(history[end - UPRI_BASELINE_WEEKS : end].mean())
+    ratio = recent / baseline if baseline else None
+    on = ratio is not None and (ratio >= UPRI_ON or (before.on and ratio >= UPRI_OFF))
+    if on:
+        return Alarm(True, baseline, 0, recent, ratio)
+    if before.frozen is not None and before.off_weeks + 1 < UPRI_RELEASE_OFF_WEEKS:
+        return Alarm(False, before.frozen, before.off_weeks + 1, recent, ratio)
+    return Alarm(False, None, 0, recent, ratio)
 
 
-def upri_score(on: bool, ratio: float | None) -> float:
-    """One number that sorts as (alarm on before off, then ratio). No ratio yet: 0, below everything."""
-    if ratio is None:
-        return 0.0
-    squashed = 1.0 if math.isinf(ratio) else ratio / (1.0 + ratio)
-    return (3.0 if on else 1.0) + squashed
+def upri_score(alarm: Alarm) -> float:
+    """One number that sorts as: alarm on before off, then by recent cases."""
+    return (1e9 if alarm.on else 0.0) + alarm.recent
+
+
+def upri_case(alarm: Alarm, weeks: int) -> str:
+    if alarm.on:
+        return "alarm_on"
+    if alarm.ratio is None:
+        return "short_history" if weeks < UPRI_NEEDED_WEEKS else "undefined_ratio"
+    return "off_mean_frozen" if alarm.frozen is not None else "off"
 
 
 def upri_scores(data: CaseData, calendar: WeekCalendar) -> pd.DataFrame:
-    """psgc, origin, score, case ("short_history", "zero_baseline_with_cases", "zero_baseline_no_cases" or "ratio")."""
+    """psgc, origin, score, case. The detector runs over each barangay's own data weeks; at decision
+    week o its state is the one after the latest week known at o."""
     panel = _panel(data, calendar)
+    states: list[list[Alarm]] = []
+    for b in range(len(panel.codes)):
+        first, last = int(panel.first[b]), int(panel.last[b])
+        state, mine = Alarm(), []
+        for week in range(first, last + 1):
+            state = upri_step(state, panel.cases[first : week + 1, b])
+            mine.append(state)
+        states.append(mine)
     records = []
-    states = [False] * len(panel.codes)
     for origin in range(int(panel.first.min()), int(panel.last.max()) + 1):
         latest = _latest_known(panel, origin)
         for b, code in enumerate(panel.codes):
-            if not panel.first[b] <= origin <= panel.last[b]:
+            first = int(panel.first[b])
+            if not first <= origin <= panel.last[b]:
                 continue
             end = int(latest[b])
-            history = panel.cases[int(panel.first[b]) : end + 1, b] if end >= 0 else np.empty(0)
-            ratio = upri_ratio(history)
-            if ratio is None:
-                case = "short_history"
-            else:
-                states[b] = upri_state(states[b], ratio)
-                baseline_zero = math.isinf(ratio) or (ratio == 0 and history[-UPRI_NEEDED_WEEKS : -UPRI_RECENT_WEEKS - UPRI_GUARD_WEEKS].sum() == 0)
-                case = ("zero_baseline_with_cases" if math.isinf(ratio) else "zero_baseline_no_cases") if baseline_zero else "ratio"
-            records.append((code, origin, upri_score(states[b], ratio), case))
+            alarm = states[b][end - first] if end >= first else Alarm()
+            records.append((code, origin, upri_score(alarm), upri_case(alarm, max(0, end - first + 1))))
     return pd.DataFrame(records, columns=["psgc", "origin", "score", "case"])
 
 

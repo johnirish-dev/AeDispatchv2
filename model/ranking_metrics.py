@@ -24,7 +24,10 @@ import pandas as pd
 SEED = 20261207
 TIE_DRAWS = 10
 RESAMPLES = 1000
-LOOKBACK_WEEKS = 8
+LOOKBACK_WEEKS = 4  # the main window
+LOOKBACK_ALSO = (2, 8)
+CENSOR_WEEKS = max(LOOKBACK_WEEKS, *LOOKBACK_ALSO)  # one onset set for every window
+ONSET_ROWS_BEFORE = 2  # decision weeks before an onset that count on "onset rows"
 
 
 def tie_keys(n: int, draws: int = TIE_DRAWS, seed: int = SEED) -> np.ndarray:
@@ -157,6 +160,35 @@ def find_onsets(labels: pd.DataFrame, evaluated: set[tuple[str, int]], lookback:
                 previous_positive = origin
             last_week = origin
     return onsets, censored
+
+
+def onset_rows(labels: pd.DataFrame, before: int = ONSET_ROWS_BEFORE) -> pd.DataFrame:
+    """The relevance used to judge only the start of outbreaks, leaving the stored label alone.
+
+    For every labelled row: `relevant` is 1 for the onset week of a run and the `before` weeks
+    leading to it (not reaching into the previous run), 0 otherwise; `keep` is False for the later
+    positive weeks of a run (and for a run already under way when the labels begin), which are taken
+    out of the ranking: flagging an outbreak already under way is neither right nor wrong here."""
+    frames = []
+    for code, mine in labels.dropna(subset=["y"]).groupby("psgc"):
+        weeks = mine.sort_values("origin")
+        origins = [int(o) for o in weeks["origin"]]
+        positive = {o for o, y in zip(origins, weeks["y"]) if y == 1}
+        onsets = [o for o in sorted(positive) if o - 1 not in positive and o != origins[0]]
+        relevant = set()
+        for onset in onsets:
+            relevant.add(onset)
+            for week in range(onset - 1, onset - before - 1, -1):
+                if week in positive:
+                    break
+                relevant.add(week)
+        later = positive - set(onsets)
+        frames.append(pd.DataFrame({
+            "psgc": code, "origin": origins,
+            "relevant": [float(o in relevant and o not in later) for o in origins],
+            "keep": [o not in later for o in origins],
+        }))
+    return pd.concat(frames, ignore_index=True)
 
 
 def onset_results(in_top: list[set[tuple[str, int]]], onsets: list[tuple[str, int, list[int]]]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
