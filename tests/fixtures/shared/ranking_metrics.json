@@ -1,0 +1,9 @@
+{
+  "about": "Rankings of six barangays worked out by hand. gains are 0 or 1 with at most k ones, where precision as positives-in-top-k over k agrees with the app's definition. scores have no ties; order lists indices, best first.",
+  "cases": [
+    {"name": "both positives first", "k": 3, "scores": [0.9, 0.8, 0.3, 0.2, 0.15, 0.1], "gains": [1, 1, 0, 0, 0, 0], "order": [0, 1, 2, 3, 4, 5], "precision": 0.6666666666666666, "ndcg": 1.0},
+    {"name": "one of two, in second place", "k": 3, "scores": [0.9, 0.8, 0.3, 0.2, 0.15, 0.1], "gains": [0, 1, 0, 0, 1, 0], "order": [0, 1, 2, 3, 4, 5], "precision": 0.3333333333333333, "ndcg": 0.38685280723454163},
+    {"name": "three positives, order reversed", "k": 4, "scores": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6], "gains": [1, 1, 1, 0, 0, 0], "order": [5, 4, 3, 2, 1, 0], "precision": 0.25, "ndcg": 0.20210734650054757},
+    {"name": "nothing found", "k": 3, "scores": [0.9, 0.8, 0.7, 0.3, 0.2, 0.1], "gains": [0, 0, 0, 1, 0, 0], "order": [0, 1, 2, 3, 4, 5], "precision": 0.0, "ndcg": 0.0}
+  ]
+}

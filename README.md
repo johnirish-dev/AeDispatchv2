@@ -120,6 +120,14 @@ Can take more than 10 minutes on the SYNTHETIC data and needs free memory (close
 - **Model file:** feature order, scaling, coefficients, intercept, calibration, label and split settings, each town's delay and training window, input file hashes and library versions. Risk cut-offs are empty until a later stage. `tests/fixtures/shared/model_predict.json` and `model_features_case.json` are for checking the app's calculation against Python.
 - **Scores:** barangays are ranked within their own town. A "top" mark appears only where weekly capacity is set (Daraga 3).
 
+## Evaluation
+
+```
+.venv\Scripts\python -m model.evaluate
+```
+
+Pools the walk-forward predictions and compares the model with: itself plus a town indicator, gradient boosting, case-count-only, weather-only, last week's cases, an adaptation of a transmission-acceleration alarm, the SE1 fixed-weight score (case and weather data only) and a random order. It reports PR-AUC, Precision@k, NDCG@k, outbreak onsets caught or missed and lead time, each town and all towns, on all rows and on rows labelled by the usual-high rule only, with 95% intervals from resampling whole weeks. Exact definitions are written at the top of the report it produces: `reports/SYNTHETIC_evaluation.md` (REAL runs write to `data/private/`). Ties are ordered at random and averaged over seeded draws. **Results on SYNTHETIC data show that the code runs; they are not findings.** Sensitivity, ablation, fairness and dispatch replay are not built yet.
+
 ## Weather
 
 Daily weather was downloaded **once**, on 2026-12-02 (three series, at Daraga points), from the Open-Meteo historical API and is stored in `data/weather/`. Evaluation and the app read only these stored files and never call an outside service; only `model/download_weather.py` uses the network, and the tests enforce it.
