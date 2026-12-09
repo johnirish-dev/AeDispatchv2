@@ -4,27 +4,32 @@
     .venv\\Scripts\\python -m model.evaluate --cases data/private/file.csv --label REAL
 
 Reads local files only. Each fitted method is run once and its predictions are kept in
-reports/eval/ (data/private/eval/ for REAL) under a hash of the inputs, settings and code, so an
-interrupted run continues where it stopped. Writes <LABEL>_evaluation.md and <LABEL>_metrics.csv.
+reports/eval/ (data/private/eval/ for REAL) under a hash of what the fit sees: the model's rows
+(features and labels), the feature list, the fold settings, the fold and training code and the
+library versions. So an interrupted run continues where it stopped, edits to metric or report code
+reuse the saved predictions, and anything that changes a feature or a label refits. Writes <LABEL>_evaluation.md and <LABEL>_metrics.csv.
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import platform
 import sys
 from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import sklearn
 
 from model import baselines, paths
 from model import ranking_metrics as rm
 from model.export import file_sha256, output_dirs
+from model.spatial import Adjacency
 from model.features import Settings
 from model.registry import load_registry
-from model.run_model import case_files, input_files, prepare, synthetic_case_file, town_delays
+from model.run_model import case_files, prepare, synthetic_case_file, town_delays
 from model.splits import SplitSettings, usable_rows
 from model.towns import Town
 from model.train import run_walk_forward
@@ -33,7 +38,7 @@ from model.weather import StoredMunicipalWeather
 METHODS = ["model", "model_town", "boosting", "case_only", "weather_only", "last_week", "upri", "se1_formula", "random"]
 EXTRA_K = (4,)  # reported besides a town's capacity
 UNKNOWN_CAPACITY_K = (3, 4, 5)  # for a town whose capacity is not set; not a real capacity
-CODE = ["features.py", "splits.py", "train.py", "baselines.py", "evaluate.py"]
+FIT_CODE = ["splits.py", "train.py"]  # with the rows themselves, everything a fitted prediction depends on
 RIVALS = ["se1_formula", "last_week", "case_only", "model_town", "random"]
 
 
@@ -45,13 +50,14 @@ def town_ks(town: Town) -> dict[int, str]:
     return {capacity: "capacity", **{k: "also reported" for k in EXTRA_K if k != capacity}}
 
 
-def cache_key(inputs: dict[str, Path], split: SplitSettings, settings: Settings, extra: str) -> str:
+def cache_key(rows: pd.DataFrame, features: list[str], split: SplitSettings, boosting: bool, code: dict[str, str] | None = None) -> str:
+    """`code` maps a fitting file to its hash (read from disk when not given)."""
+    code = code or {name: file_sha256(paths.ROOT / "model" / name) for name in FIT_CODE}
     h = hashlib.sha256()
-    for name, path in sorted(inputs.items()):
-        h.update(f"{name}={file_sha256(path)};".encode())
-    for name in CODE:
-        h.update(file_sha256(paths.ROOT / "model" / name).encode())
-    h.update(f"{asdict(split)}{asdict(settings)}{extra}".encode())
+    columns = ["psgc", "town_psgc", "origin", "y", "label_known", "label_rule", *features]
+    h.update(pd.util.hash_pandas_object(rows[columns], index=False).to_numpy().tobytes())
+    h.update(f"{columns}{asdict(split)}{boosting}{sorted(code.items())}".encode())
+    h.update(f"{platform.python_version()}{np.__version__}{sklearn.__version__}".encode())
     return h.hexdigest()[:16]
 
 
@@ -67,36 +73,39 @@ def cached(folder: Path, name: str, make) -> pd.DataFrame:
     return frame
 
 
-def collect(files, label: str, split: SplitSettings, folder: Path):
-    """(rows ranked, with one score column per method; every labelled row; towns; calendar; facts)."""
+FITS = ("model", "model_town", "case_only", "weather_only")
+
+
+def collect(files, label: str, split: SplitSettings, folder: Path, *, adjacency: Adjacency | None = None,
+            fits=FITS, boosting: bool = True):
+    """(rows ranked, with one score column per method; every labelled row; towns; calendar; facts).
+    `fits` are the fitted methods to run; "model" is always one of them."""
     settings = Settings()
-    dataset, data, towns, calendar = prepare(files, label, settings=settings)
+    dataset, data, towns, calendar = prepare(files, label, settings=settings, adjacency=adjacency)
     registry = load_registry(paths.BARANGAYS, towns)
-    inputs = input_files([f.path for f in files])
-    delays = ",".join(f"{f.delay}:{f.mode}:{f.towns}" for f in files)
     folder.mkdir(parents=True, exist_ok=True)
     rows = usable_rows(dataset.rows, split)
 
-    def fitted(name: str, data_rows, features, run_settings, boosting=False):
-        key = cache_key(inputs, split, run_settings, f"{name}{delays}{features}{boosting}")
-
+    def fitted(name: str, data_rows, features, boosting=False):
         def make():
             result = run_walk_forward(data_rows, features, split, boosting=boosting)
             if result.c_edge:
                 print(f"    WARNING ({name}): C at an edge of its grid in {len(result.c_edge)} folds")
             return result.predictions
 
-        return cached(folder, f"{label}_{name}_pred_{key}.csv", make)
+        return cached(folder, f"{label}_{name}_pred_{cache_key(data_rows, features, split, boosting)}.csv", make)
 
-    main = fitted("model", rows, dataset.features, settings, boosting=True)
+    main = fitted("model", rows, dataset.features, boosting=boosting)
     if not len(main):
         sys.exit("No fold could be run: too little data to evaluate.")
-    with_town = prepare(files, label, settings=Settings(town_indicator=True))[0]
-    others = {
-        "model_town": fitted("model_town", usable_rows(with_town.rows, split), with_town.features, with_town.settings),
-        "case_only": fitted("case_only", rows, baselines.CASE_ONLY_FEATURES, settings),
-        "weather_only": fitted("weather_only", rows, baselines.WEATHER_ONLY_FEATURES, settings),
-    }
+    others = {}
+    if "model_town" in fits:
+        with_town = prepare(files, label, settings=Settings(town_indicator=True), adjacency=adjacency)[0]
+        others["model_town"] = fitted("model_town", usable_rows(with_town.rows, split), with_town.features)
+    if "case_only" in fits:
+        others["case_only"] = fitted("case_only", rows, baselines.CASE_ONLY_FEATURES)
+    if "weather_only" in fits:
+        others["weather_only"] = fitted("weather_only", rows, baselines.WEATHER_ONLY_FEATURES)
 
     ranked = main[main["y"].notna()].copy()
     ranked = ranked.rename(columns={"p_logistic": "model", "p_boosting": "boosting"})
@@ -110,7 +119,9 @@ def collect(files, label: str, split: SplitSettings, folder: Path):
     ranked = ranked.merge(upri.rename(columns={"score": "upri", "case": "upri_case"}), on=keys, how="left", validate="one_to_one")
     ranked = ranked.merge(se1.rename(columns={"score": "se1_formula"}), on=keys, how="left", validate="one_to_one")
     ranked["random"] = 0.0
-    missing = [m for m in METHODS if ranked[m].isna().any()]
+    if not boosting:
+        ranked = ranked.drop(columns="boosting")
+    missing = [m for m in METHODS if m in ranked and ranked[m].isna().any()]
     if missing:
         raise RuntimeError(f"method(s) without a score for every ranked row: {missing}")
     ranked = ranked.sort_values(["origin", "psgc"], kind="stable").reset_index(drop=True)
@@ -206,7 +217,7 @@ def evaluate_scope(ranked: pd.DataFrame, labels: pd.DataFrame, scope: str, towns
     return out, facts
 
 
-def evaluate(ranked: pd.DataFrame, labels: pd.DataFrame, towns: list[Town], *, draws=rm.TIE_DRAWS, resamples=rm.RESAMPLES):
+def evaluate(ranked: pd.DataFrame, labels: pd.DataFrame, towns: list[Town], *, methods=METHODS, draws=rm.TIE_DRAWS, resamples=rm.RESAMPLES):
     """Every scope (each town, then all) on all rows and on usual-high rows only."""
     present = [t for t in towns if t.psgc in set(ranked["town_psgc"])]
     scopes = [(t.name, [t]) for t in present]
@@ -221,7 +232,7 @@ def evaluate(ranked: pd.DataFrame, labels: pd.DataFrame, towns: list[Town], *, d
                 continue
             print(f"  metrics: {name}, {rows_name}", flush=True)
             these = labels[labels["label_rule"] == "usual_high"] if rows_name != "all rows" else labels
-            out, info = evaluate_scope(mine, these, name, towns_in, draws=draws, resamples=resamples)
+            out, info = evaluate_scope(mine, these, name, towns_in, methods, draws=draws, resamples=resamples)
             table += [{"rows": rows_name, **line} for line in out]
             facts[(rows_name, name)] = info
     return pd.DataFrame(table), facts

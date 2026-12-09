@@ -26,7 +26,7 @@ from model.export import final_model, model_document, output_dirs, prediction_fi
 from model.features import Dataset, Settings, build_dataset
 from model.names import TownNames, load_aliases
 from model.registry import load_registry
-from model.spatial import load_adjacency
+from model.spatial import Adjacency, load_adjacency
 from model.splits import SplitSettings, usable_rows
 from model.towns import load_towns
 from model.train import run_walk_forward
@@ -49,7 +49,7 @@ class CaseFile:
     mode: str = "complete"
 
 
-def prepare(cases: Path | list[CaseFile], data_label: str, *, settings: Settings = Settings()):
+def prepare(cases: Path | list[CaseFile], data_label: str, *, settings: Settings = Settings(), adjacency: Adjacency | None = None):
     """Loads one case file, or several (one per town or group of towns), and builds the model rows.
     Returns (dataset, case data, towns, calendar)."""
     files = cases if isinstance(cases, list) else [CaseFile(Path(cases))]
@@ -67,7 +67,7 @@ def prepare(cases: Path | list[CaseFile], data_label: str, *, settings: Settings
     data: CaseData = parts[0] if len(parts) == 1 else combine(parts, calendar)
     weather = {code: weekly_weather(StoredMunicipalWeather(code).daily(), calendar) for code, _, _ in data.summary.towns}
     dataset: Dataset = build_dataset(
-        data, registry=registry, adjacency=load_adjacency(paths.ADJACENCY, registry), weather=weather, calendar=calendar, settings=settings,
+        data, registry=registry, adjacency=adjacency or load_adjacency(paths.ADJACENCY, registry), weather=weather, calendar=calendar, settings=settings,
     )
     return dataset, data, towns, calendar
 
