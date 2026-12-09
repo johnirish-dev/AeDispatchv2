@@ -20,6 +20,7 @@ from dataclasses import replace
 import pandas as pd
 
 from model import paths
+from model import ranking_metrics as rm
 from model.evaluate import _cell, _markdown, collect, evaluate
 from model.export import output_dirs
 from model.registry import load_registry
@@ -84,22 +85,64 @@ def lookup(table: pd.DataFrame, rows: str, scope: str, metric: str, k, method: s
     return hit.iloc[0] if len(hit) else None
 
 
-def conclusions(table: pd.DataFrame, facts: dict, variants: list[str], default: str, rows: str = "all rows") -> pd.DataFrame:
-    """For every scope, headline metric and rival: the verdict of model minus rival in each variant."""
+def conclusions(table: pd.DataFrame, facts: dict, variants: list[str], default: str, rows: str = "all rows",
+                every_k: bool = False, rivals: list[str] = RIVALS) -> pd.DataFrame:
+    """For every scope, headline metric and rival: the verdict of model minus rival in each variant,
+    at the scope's headline k, or with `every_k` at each k reported for a single town (PR-AUC, which
+    has no k, is then left out)."""
     out = []
     for (rows_name, scope), info in facts[default].items():
-        if rows_name != rows or info is None:
+        if rows_name != rows or info is None or (every_k and scope == "All towns"):
             continue
-        k = headline_k(info)
-        for metric in HEADLINE:
-            for rival in RIVALS:
-                line = {"scope": scope, "metric": metric, "k": "" if metric == "pr_auc" else k, "against": rival}
-                for name in variants:
-                    hit = lookup(table[table["variant"] == name], rows, scope, metric, k, "model", rival)
-                    line[name] = "n/a" if hit is None else verdict(hit["low"], hit["high"])
-                line["changed"] = ", ".join(name for name in variants if name != default and line[name] != line[default])
-                out.append(line)
+        for k in info["ks"] if every_k else [headline_k(info)]:
+            for metric in HEADLINE:
+                if every_k and metric == "pr_auc":
+                    continue
+                for rival in rivals:
+                    line = {"scope": scope, "metric": metric, "k": "" if metric == "pr_auc" else k, "against": rival,
+                            "k_meaning": info["ks"][k]}
+                    for name in variants:
+                        hit = lookup(table[table["variant"] == name], rows, scope, metric, k, "model", rival)
+                        line[name] = "n/a" if hit is None else verdict(hit["low"], hit["high"])
+                    line["changed"] = ", ".join(name for name in variants if name != default and line[name] != line[default])
+                    out.append(line)
     return pd.DataFrame(out)
+
+
+def tested_facts(frames: dict, labels: dict, default: str) -> list[dict]:
+    """What each variant is actually tested on: onset rows and usual-high rows among the shared rows,
+    and the exact value a random order would give for all-towns onset-row precision@3."""
+    shared = common_rows(frames)
+    out = []
+    for name, frame in frames.items():
+        mine = restrict(frame, shared)
+        joined = mine.merge(rm.onset_rows(labels[name]), on=KEYS, how="left", validate="one_to_one")
+        early = joined[joined["keep"].astype(bool)]
+        by_week = early.groupby(["town_psgc", "origin"])["relevant"].agg(["sum", "size"])
+        by_week = by_week[by_week["sum"] > 0]
+        out.append({"onset_rows_tested": len(early), "usual_high_rows": int((mine["label_rule"] == "usual_high").sum()),
+                    "random_exact": float((by_week["sum"].clip(upper=by_week["size"]) / by_week["size"]).mean())})
+    return out
+
+
+def every_k_section(table: pd.DataFrame, facts: dict, default: str, label: str, rivals: list[str] = RIVALS) -> list[str]:
+    """The verdicts at every k of each town: what changes, and where the default is not "better"."""
+    variants = list(facts)
+    found = conclusions(table, facts, variants, default, every_k=True, rivals=rivals)
+    changed = found[found["changed"] != ""]
+    head = ["scope", "k", "k stands for", "metric", "model against"]
+    cells = lambda r: [r["scope"], str(r["k"]), r["k_meaning"], r["metric"], r["against"]]
+    out = [f"### Every k of each town [{label}]", "",
+           f"{len(changed)} of {len(found)} comparisons change. PR-AUC has no k and is judged above.", ""]
+    if len(changed):
+        out += _markdown([*head, *variants], [[*cells(r), *[r[v] for v in variants]] for _, r in changed.iterrows()])
+    weak = found[found[default] != "better"]
+    if len(weak):
+        out += [f"Where the default itself is not clearly better [{label}]:", ""]
+        out += _markdown([*head, default], [[*cells(r), r[default]] for _, r in weak.iterrows()])
+    same = conclusions(table, facts, variants, default, "usual-high rows only", every_k=True, rivals=rivals)
+    out += [f"On usual-high rows only: {int((same['changed'] != '').sum())} of {len(same)} comparisons change.", ""]
+    return out
 
 
 def run_family(frames: dict, labels: dict, default: str, towns, methods: list[str], family: str, **kw):
@@ -119,16 +162,24 @@ def run_family(frames: dict, labels: dict, default: str, towns, methods: list[st
         table.insert(0, "variant", name)
         table.insert(0, "family", family)
         tables.append(table)
-    return pd.concat(tables, ignore_index=True), facts, variant_facts(frames, default, shared)
+    rows = [{**a, **b} for a, b in zip(variant_facts(frames, default, shared), tested_facts(frames, labels, default))]
+    return pd.concat(tables, ignore_index=True), facts, rows
 
 
 def family_report(title: str, table: pd.DataFrame, facts: dict, rows_facts: list[dict], default: str, label: str) -> list[str]:
     variants = list(facts)
     out = [f"## {title} [{label}]", ""]
     out += _markdown(
-        ["variant", "rows ranked", "rows not shared by all", "positives on shared rows", "labels differing from default"],
-        [[str(r[c]) for c in ("variant", "rows_ranked", "rows_not_shared", "positives_on_shared_rows", "labels_differing_from_default")] for r in rows_facts],
+        ["variant", "rows ranked", "rows not shared by all", "positives on shared rows", "labels differing from default",
+         "onset rows tested", "usual-high rows", "random, exact all-towns onset-row precision@3"],
+        [[*[str(r[c]) for c in ("variant", "rows_ranked", "rows_not_shared", "positives_on_shared_rows", "labels_differing_from_default",
+                                "onset_rows_tested", "usual_high_rows")], f"{r['random_exact']:.3f}"] for r in rows_facts],
     )
+    counts = [r["onset_rows_tested"] for r in rows_facts], [r["usual_high_rows"] for r in rows_facts]
+    differ = [name for name, values in zip(("onset rows", "usual-high rows"), counts) if len(set(values)) > 1]
+    out += [("The tested " + " and ".join(differ) + " differ between these variants. " if differ else "The tested rows are the same in every variant. ")
+            + "Ties are drawn by row position, so one row more or less gives different draws: random, which is all ties, "
+            "can then move between variants although its expected value (last column) does not.", ""]
     found = conclusions(table, facts, variants, default)
     changed = found[found["changed"] != ""]
     out += [f"### Conclusions that change [{label}]", ""]
@@ -139,6 +190,7 @@ def family_report(title: str, table: pd.DataFrame, facts: dict, rows_facts: list
         out += [f"None of the {len(found)} comparisons changes.", ""]
     same = conclusions(table, facts, variants, default, "usual-high rows only")
     out += [f"On usual-high rows only: {int((same['changed'] != '').sum())} of {len(same)} comparisons change.", ""]
+    out += every_k_section(table, facts, default, label)
     for (rows_name, scope), info in facts[default].items():
         if rows_name != "all rows" or info is None:
             continue
@@ -233,7 +285,8 @@ def main(argv: list[str] | None = None) -> None:
            "## What counts as a changed conclusion", "",
            f"For each town and all towns, on {', '.join(HEADLINE)} (k = the town's capacity, otherwise 3) and against {', '.join(RIVALS)}: "
            "the model is *better* if the 95% interval of model minus rival is wholly above 0, *worse* if wholly below, otherwise *no difference*. "
-           "A conclusion changes if a variant's verdict differs from the default's. This rule was fixed before the variants were run.",
+           "A conclusion changes if a variant's verdict differs from the default's. This rule was fixed before the variants were run. "
+           "The same rule applied to every k of each town was added after the first results.",
            "",
            "Each family is compared on the rows ranked under all of its variants, so its default numbers can differ slightly from the main report. "
            "Methods, tie rule, intervals and onset definitions are as in the main report. Variants are logistic regression only. "
