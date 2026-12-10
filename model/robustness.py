@@ -178,7 +178,9 @@ def main(argv: list[str] | None = None) -> None:
     table.to_csv(folder / f"{args.label}_robustness.csv", index=False, lineterminator="\n")
 
     banner = ("**SYNTHETIC data: made-up cases. These numbers show that the code runs; they are not findings. The generator spreads "
-              "outbreaks to nearby barangays, so removing the neighbour feature costs something by construction.**")
+              "outbreaks to nearby barangays, so removing the neighbour feature costs something by construction. The synthetic cases do not "
+              "depend on weather (the generator uses a seasonal curve, which the model keeps as its own features), so removing the weather "
+              "features shows no loss by construction.**")
     out = [f"# {args.label} ablation and robustness", "", banner if args.label == "SYNTHETIC" else "", "",
            "## Rules, fixed before running", "",
            f"- **Verdicts:** on {', '.join(HEADLINE)}: *better* if the 95% interval of the difference is wholly above 0, *worse* if "
