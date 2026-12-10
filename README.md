@@ -126,13 +126,20 @@ Can take more than 10 minutes on the SYNTHETIC data and needs free memory (close
 .venv\Scripts\python -m model.evaluate
 ```
 
-Pools the walk-forward predictions and compares the model with: itself plus a town indicator, gradient boosting, case-count-only, weather-only, last week's cases, an adaptation of a transmission-acceleration alarm, the SE1 fixed-weight score (case and weather data only) and a random order. It reports PR-AUC, Precision@k and NDCG@k (on the label, and again on outbreak onsets only), outbreak onsets caught or missed and lead time with look-backs of 4 weeks (main), 2 and 8, each beside a random order's catch rate, each town and all towns, on all rows and on rows labelled by the usual-high rule only, with 95% intervals from resampling whole weeks. Exact definitions are written at the top of the report it produces: `reports/SYNTHETIC_evaluation.md` (REAL runs write to `data/private/`). Ties are ordered at random and averaged over seeded draws. **Results on SYNTHETIC data show that the code runs; they are not findings.** Ablation, fairness and dispatch replay are not built yet.
+Pools the walk-forward predictions and compares the model with: itself plus a town indicator, gradient boosting, case-count-only, weather-only, last week's cases, an adaptation of a transmission-acceleration alarm, the SE1 fixed-weight score (case and weather data only) and a random order. It reports PR-AUC, Precision@k and NDCG@k (on the label, and again on outbreak onsets only), outbreak onsets caught or missed and lead time with look-backs of 4 weeks (main), 2 and 8, each beside a random order's catch rate, each town and all towns, on all rows and on rows labelled by the usual-high rule only, with 95% intervals from resampling whole weeks. Exact definitions are written at the top of the report it produces: `reports/SYNTHETIC_evaluation.md` (REAL runs write to `data/private/`). Ties are ordered at random and averaged over seeded draws. **Results on SYNTHETIC data show that the code runs; they are not findings.** The dispatch replay is not built yet.
 
 ```
 .venv\Scripts\python -m model.sensitivity
 ```
 
 Repeats the comparison at reporting delays of 0, 1, 2 and 3 weeks and with neighbours rebuilt at 50 m and 150 m (in memory; the committed neighbour list is not changed), each on the rows ranked under every variant, and lists the conclusions that change (`reports/SYNTHETIC_sensitivity.md`). Fitted predictions are saved and reused until something that changes a feature, a label, the folds or the training changes; edits to metric or report code do not refit.
+
+```
+.venv\Scripts\python -m model.robustness
+.venv\Scripts\python -m model.fairness
+```
+
+The first refits the model without the neighbour feature and without the weather features, and repeats the comparison on damaged case counts (10% of barangay-weeks lost; 70% of cases recorded), judged against the undamaged labels. The second splits each town's barangays into thirds by population and reports positives, places in the weekly top k, recall and outbreak onsets caught for each. Reports: `reports/SYNTHETIC_robustness.md` and `reports/SYNTHETIC_fairness.md`.
 
 ## Weather
 
