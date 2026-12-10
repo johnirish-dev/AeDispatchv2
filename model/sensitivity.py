@@ -110,18 +110,13 @@ def conclusions(table: pd.DataFrame, facts: dict, variants: list[str], default: 
 
 
 def tested_facts(frames: dict, labels: dict, default: str) -> list[dict]:
-    """What each variant is actually tested on: onset rows and usual-high rows among the shared rows,
-    and the exact value a random order would give for all-towns onset-row precision@3."""
+    """What each variant is actually tested on: onset rows and usual-high rows among the shared rows."""
     shared = common_rows(frames)
     out = []
     for name, frame in frames.items():
         mine = restrict(frame, shared)
         joined = mine.merge(rm.onset_rows(labels[name]), on=KEYS, how="left", validate="one_to_one")
-        early = joined[joined["keep"].astype(bool)]
-        by_week = early.groupby(["town_psgc", "origin"])["relevant"].agg(["sum", "size"])
-        by_week = by_week[by_week["sum"] > 0]
-        out.append({"onset_rows_tested": len(early), "usual_high_rows": int((mine["label_rule"] == "usual_high").sum()),
-                    "random_exact": float((by_week["sum"].clip(upper=by_week["size"]) / by_week["size"]).mean())})
+        out.append({"onset_rows_tested": int(joined["keep"].astype(bool).sum()), "usual_high_rows": int((mine["label_rule"] == "usual_high").sum())})
     return out
 
 
@@ -171,15 +166,15 @@ def family_report(title: str, table: pd.DataFrame, facts: dict, rows_facts: list
     out = [f"## {title} [{label}]", ""]
     out += _markdown(
         ["variant", "rows ranked", "rows not shared by all", "positives on shared rows", "labels differing from default",
-         "onset rows tested", "usual-high rows", "random, exact all-towns onset-row precision@3"],
+         "onset rows tested", "usual-high rows"],
         [[*[str(r[c]) for c in ("variant", "rows_ranked", "rows_not_shared", "positives_on_shared_rows", "labels_differing_from_default",
-                                "onset_rows_tested", "usual_high_rows")], f"{r['random_exact']:.3f}"] for r in rows_facts],
+                                "onset_rows_tested", "usual_high_rows")]] for r in rows_facts],
     )
     counts = [r["onset_rows_tested"] for r in rows_facts], [r["usual_high_rows"] for r in rows_facts]
     differ = [name for name, values in zip(("onset rows", "usual-high rows"), counts) if len(set(values)) > 1]
     out += [("The tested " + " and ".join(differ) + " differ between these variants. " if differ else "The tested rows are the same in every variant. ")
-            + "Ties are drawn by row position, so one row more or less gives different draws: random, which is all ties, "
-            "can then move between variants although its expected value (last column) does not.", ""]
+            + "Ties are drawn by row position, so one row more or less gives a method with many ties (last week's cases) different draws. "
+            "Random is worked out exactly and does not depend on the draws.", ""]
     found = conclusions(table, facts, variants, default)
     changed = found[found["changed"] != ""]
     out += [f"### Conclusions that change [{label}]", ""]

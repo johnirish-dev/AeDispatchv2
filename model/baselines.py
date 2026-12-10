@@ -32,7 +32,7 @@ DEFINITIONS = {
     "last_week": "No fitting: rank by cases_latest, the barangay's count in its latest known week (week o minus the town's reporting delay).",
     "upri": "No fitting: our adaptation of a city-level transmission-acceleration alarm to barangays: alarmed barangays first, then by recent cases (rule below).",
     "se1_formula": "No fitting: the SE1 fixed-weight score with only case and weather data; household, field and symptom held at what SE1 gives with no data.",
-    "random": "Every barangay gets the same score, so the order is decided by the tie rule alone.",
+    "random": "Every barangay gets the same score, so the order is a random one; its values are the exact expectation of a random order, not draws.",
 }
 
 # ---- UPRI transmission-acceleration detector, adapted ------------------------------------------------

@@ -167,26 +167,30 @@ def evaluate_scope(ranked: pd.DataFrame, labels: pd.DataFrame, scope: str, towns
 
     pair = list(zip(ranked["psgc"], ranked["origin"].astype(int)))
     for method in methods:
+        exact = method == "random"  # every row ties: worked out exactly instead of drawn
         score = ranked[method].to_numpy(dtype=float)
         early_score = early[method].to_numpy(dtype=float)
-        add("pr_auc", "", method, *rm.pr_auc(score, g, keys, counts))
-        add("onset_rows_pr_auc", "", method, *rm.pr_auc(early_score, early_g, early_keys, counts))
+        add("pr_auc", "", method, *(rm.random_pr_auc(g, counts) if exact else rm.pr_auc(score, g, keys, counts)))
+        add("onset_rows_pr_auc", "", method, *(rm.random_pr_auc(early_g, counts) if exact else rm.pr_auc(early_score, early_g, early_keys, counts)))
         for k in ks:
-            precision, ndcg = rm.precision_ndcg(score, g, k, keys)
+            precision, ndcg = rm.random_precision_ndcg(g, k) if exact else rm.precision_ndcg(score, g, k, keys)
             add("precision_at_k", k, method, *rm.mean_with_interval(precision, g, counts))
             add("ndcg_at_k", k, method, *rm.mean_with_interval(ndcg, g, counts))
-            precision, ndcg = rm.precision_ndcg(early_score, early_g, k, early_keys)
+            precision, ndcg = rm.random_precision_ndcg(early_g, k) if exact else rm.precision_ndcg(early_score, early_g, k, early_keys)
             add("onset_rows_precision_at_k", k, method, *rm.mean_with_interval(precision, early_g, counts))
             add("onset_rows_ndcg_at_k", k, method, *rm.mean_with_interval(ndcg, early_g, counts))
             if not onsets:
                 continue
-            tops = [{pair[i] for i in np.flatnonzero(rm.ranks_in_group(score, key, g.group) <= k)} for key in keys]
+            if exact:
+                chance = dict(zip(pair, rm.random_in_top_k(g, k)))
+            else:
+                tops = [{pair[i] for i in np.flatnonzero(rm.ranks_in_group(score, key, g.group) <= k)} for key in keys]
             number = np.bincount(onset_week, minlength=g.weeks).astype(float)
             for window in (rm.LOOKBACK_WEEKS, *rm.LOOKBACK_ALSO):
                 trimmed = [(code, onset, [w for w in weeks if w >= onset - window]) for code, onset, weeks in onsets]
-                before, at, lead = rm.onset_results(tops, trimmed)
+                before, at, lead = rm.random_onset_results(chance, trimmed) if exact else rm.onset_results(tops, trimmed)
                 caught = np.bincount(onset_week, weights=before.mean(axis=0), minlength=g.weeks)
-                lead_sum = np.bincount(onset_week, weights=np.nansum(lead, axis=0) / len(keys), minlength=g.weeks)
+                lead_sum = np.bincount(onset_week, weights=np.nansum(lead, axis=0) / len(before), minlength=g.weeks)
                 with np.errstate(invalid="ignore", divide="ignore"):
                     add(f"onsets_caught_share_w{window}", k, method, float(caught.sum() / number.sum()), (counts @ caught) / (counts @ number))
                     add(f"mean_lead_weeks_w{window}", k, method, float(lead_sum.sum() / caught.sum()) if caught.sum() else np.nan,
@@ -262,7 +266,7 @@ def report(table: pd.DataFrame, facts: dict, run_facts: dict, label: str, calend
         "",
         "- **Reporting delay (weeks):** " + ", ".join(f"{town} {n}" for town, n in run_facts.get("delays", {}).items()) + ".",
         f"- **Pooled:** predictions from all walk-forward folds are pooled; fold metrics are not averaged. Every method ranks the same rows.",
-        f"- **Ties:** equal scores are ordered at random, averaged over {rm.TIE_DRAWS} seeded draws, the same draws for every method.",
+        f"- **Ties:** equal scores are ordered at random, averaged over {rm.TIE_DRAWS} seeded draws, the same draws for every method. **Random** itself is not drawn: its values are the exact expectation of a random order (its PR-AUC treats a week drawn twice by the bootstrap as two sets of rows).",
         "- **Precision@k and NDCG@k:** positives are rows with label 1; per town and week, averaged over town-weeks with at least one positive. **PR-AUC:** average precision over all pooled rows (a random order gives about the base rate).",
         f"- **Intervals:** 95%, from {rm.RESAMPLES} seeded resamples of whole weeks. Neighbouring weeks are alike and labels overlap by a week, so the true uncertainty is probably wider.",
         "- **Differences:** model minus the other method on the same resamples. An interval wholly above 0 favours the model.",

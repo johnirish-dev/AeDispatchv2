@@ -2,7 +2,8 @@
 bootstrap over whole weeks.
 
 TIE RULE. Equal scores are ordered at random. Every metric is computed over `draws` seeded random
-orders and averaged; the same orders are used for every method.
+orders and averaged; the same orders are used for every method. The random method itself, where
+every row ties, is not drawn: its metrics are worked out exactly (see `random_*`).
 
 RELEVANCE is the label (0 or 1). Precision@k is the number of positives among the first k, divided
 by k. NDCG@k uses a discount of 1/log2(position+1) and is divided by the best possible order. Both
@@ -94,6 +95,69 @@ def precision_ndcg(score: np.ndarray, g: Grouped, k: int, keys: np.ndarray) -> t
     ndcg = ndcg / len(keys) / np.where(nothing, 1, ideal)
     precision[nothing], ndcg[nothing] = np.nan, np.nan
     return precision, ndcg
+
+
+def random_precision_ndcg(g: Grouped, k: int) -> tuple[np.ndarray, np.ndarray]:
+    """What `precision_ndcg` gives on average for a random order, worked out exactly (no draws).
+
+    In a town-week of n rows with p positives, each place of the order holds a positive with chance
+    p/n, so Precision@k = min(k,n)/k * p/n and the expected DCG is p/n times the discounts of the
+    first min(k,n) places. NaN where the town-week has no positive."""
+    groups = len(g.group_week)
+    n = np.bincount(g.group, minlength=groups).astype(float)
+    p = np.bincount(g.group, weights=g.y, minlength=groups)
+    take = np.minimum(k, n).astype(int)
+    cumulative = np.concatenate([[0.0], np.cumsum(1 / np.log2(np.arange(2, k + 2)))])
+    nothing = p == 0
+    with np.errstate(invalid="ignore", divide="ignore"):
+        precision = take / k * p / n
+        ndcg = p / n * cumulative[take] / cumulative[np.minimum(p, k).astype(int)]
+    precision[nothing], ndcg[nothing] = np.nan, np.nan
+    return precision, ndcg
+
+
+def _random_average_precision(n: np.ndarray, p: np.ndarray, harmonic: np.ndarray) -> np.ndarray:
+    """The expected average precision of a random order of n items, p of them positive:
+    (H_n + (p-1)/(n-1) * (n - H_n)) / n, with H_n the n-th harmonic number."""
+    n, p = np.asarray(n, dtype=int), np.asarray(p, dtype=float)
+    h = harmonic[n]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        value = np.where(n > 1, (h + (p - 1) / (n - 1) * (n - h)) / n, 1.0)
+    return np.where(p > 0, value, np.nan)
+
+
+def random_pr_auc(g: Grouped, counts: np.ndarray) -> tuple[float, np.ndarray]:
+    """PR-AUC of a random order, exactly, and in every resample (a drawn week's rows count once per draw)."""
+    n_week = np.bincount(g.week, minlength=g.weeks).astype(float)
+    p_week = np.bincount(g.week, weights=g.y, minlength=g.weeks)
+    n_all = np.concatenate([[len(g.y)], (counts @ n_week).astype(int)])
+    p_all = np.concatenate([[g.y.sum()], counts @ p_week])
+    harmonic = np.concatenate([[0.0], np.cumsum(1 / np.arange(1, int(n_all.max()) + 1))])
+    values = _random_average_precision(n_all, p_all, harmonic)
+    return float(values[0]), values[1:]
+
+
+def random_in_top_k(g: Grouped, k: int) -> np.ndarray:
+    """The chance that each row is in the top k of its town-week under a random order."""
+    size = np.bincount(g.group)[g.group].astype(float)
+    return np.minimum(k, size) / size
+
+
+def random_onset_results(chance: dict[tuple[str, int], float], onsets: list[tuple[str, int, list[int]]]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """`onset_results` for a random order, exactly: expected values in arrays of shape (1, onsets).
+    Different weeks are ordered independently, so the first week of a window to be in the top k is
+    week w with chance q_w times the chance that no earlier week was. `lead` holds the expected lead
+    (chance of that first week times its lead), 0 where the onset is never caught before."""
+    before, at, lead = (np.zeros((1, len(onsets))) for _ in range(3))
+    for i, (code, onset, window) in enumerate(onsets):
+        none_yet = 1.0
+        for week in (w for w in window if w < onset):
+            first = none_yet * chance[(code, week)]
+            before[0, i] += first
+            lead[0, i] += first * (onset - week)
+            none_yet -= first
+        at[0, i] = none_yet * chance[(code, onset)]
+    return before, at, lead
 
 
 def mean_with_interval(values: np.ndarray, g: Grouped, counts: np.ndarray) -> tuple[float, np.ndarray]:
