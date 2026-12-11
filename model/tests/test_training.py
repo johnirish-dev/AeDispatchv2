@@ -161,16 +161,14 @@ def test_a_damaged_model_file_is_refused(ds, tmp_path):
         load_model(tmp_path / "bad.json")
 
 
-def test_scores_rank_within_each_town_and_mark_a_top_only_where_capacity_is_set():
+def test_scores_rank_within_each_town():
     predictions = pd.DataFrame({
         "psgc": ["a", "b", "c", "x", "y"], "town_psgc": [D, D, D, L, L], "origin": [1] * 5, "origin_week": ["w"] * 5,
         "p_logistic": [0.1, 0.9, 0.5, 0.3, 0.8],
     })
-    table = scores_table(predictions, TOWNS, "SYNTHETIC").set_index("psgc")
+    table = scores_table(predictions, "SYNTHETIC").set_index("psgc")
     assert table.loc[["b", "c", "a"], "rank_in_town"].tolist() == [1, 2, 3]
     assert table.loc[["y", "x"], "rank_in_town"].tolist() == [1, 2]
-    assert table.loc[["b", "c", "a"], "top"].tolist() == ["1", "0", "0"]  # Town A: capacity 1
-    assert table.loc[["y", "x"], "top"].tolist() == ["", ""]  # Town B: capacity unknown
     assert set(table.data_label) == {"SYNTHETIC"}
 
 

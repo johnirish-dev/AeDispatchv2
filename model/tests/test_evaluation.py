@@ -158,9 +158,9 @@ def test_baseline_scores_use_only_what_was_known(tmp_path):
         pd.testing.assert_frame_equal(first, second)
 
 
-def test_the_capacity_k_and_its_meaning():
-    assert town_ks(TOWNS[0]) == {1: "capacity", 4: "also reported"}
-    assert town_ks(TOWNS[1]) == {3: "not a real capacity", 4: "not a real capacity", 5: "not a real capacity"}
+def test_the_list_lengths_are_the_same_for_every_town():
+    expected = {3: "headline list length", 4: "list length", 5: "list length"}
+    assert town_ks(TOWNS[0]) == town_ks(TOWNS[1]) == expected  # whatever the team's visit ceiling
 
 
 def test_the_evaluation_and_its_report_on_made_up_scores():
@@ -179,6 +179,6 @@ def test_the_evaluation_and_its_report_on_made_up_scores():
     gap = pr[pr.against == "random"].iloc[0]
     assert gap.low > 0 and gap.low <= gap.value <= gap.high
     text = report(table, facts, {"upri": {}}, "SYNTHETIC", CALENDAR)
-    assert "SYNTHETIC data" in text and "not a real capacity" in text and "vs se1_formula" in text
+    assert "SYNTHETIC data" in text and "headline list length" in text and "vs se1_formula" in text
     assert "onset rows" in text and "8-week look-back" in text and "Pelitro" in text
     assert {"onsets_caught_share_w4", "onsets_caught_share_w2", "onsets_caught_share_w8", "onset_rows_pr_auc"} <= set(table.metric)

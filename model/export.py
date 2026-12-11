@@ -4,7 +4,6 @@
   coefficients with the calibration already folded in) and everything needed to say how it was made.
   It carries the data label (SYNTHETIC or REAL) and no timestamp. Cut-offs are empty until Stage 8.
 - The scores table (CSV): one probability per barangay and decision week, ranked within its town.
-  A "top" mark appears only for towns whose weekly inspection capacity is set.
 
 SYNTHETIC outputs: the model file in data/models/ (committed), tables in reports/ (git-ignored).
 REAL outputs go only to data/private/, which is never committed.
@@ -138,12 +137,9 @@ def prediction_fixture(document: dict) -> dict:
     return {"data_label": document["data_label"], "model_file": f"data/models/{document['data_label']}_model.json", "cases": cases}
 
 
-def scores_table(predictions: pd.DataFrame, towns: list[Town], data_label: str, probability: str = "p_logistic") -> pd.DataFrame:
-    """Ranks each decision week's barangays within their own town. `top` is set only where the town's
-    weekly capacity is known; elsewhere it stays empty."""
-    capacity = {t.psgc: t.barangays_inspected_per_week for t in towns}
+def scores_table(predictions: pd.DataFrame, data_label: str, probability: str = "p_logistic") -> pd.DataFrame:
+    """Ranks each decision week's barangays within their own town."""
     table = predictions.sort_values(["origin", "town_psgc", probability, "psgc"], ascending=[True, True, False, True], kind="stable").copy()
     table["rank_in_town"] = table.groupby(["origin", "town_psgc"]).cumcount() + 1
-    table["top"] = [("" if capacity.get(t) is None else str(int(r <= capacity[t]))) for t, r in zip(table["town_psgc"], table["rank_in_town"])]
     table["data_label"] = data_label
     return table.reset_index(drop=True)

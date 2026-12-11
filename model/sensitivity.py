@@ -21,7 +21,7 @@ import pandas as pd
 
 from model import paths
 from model import ranking_metrics as rm
-from model.evaluate import _cell, _markdown, collect, evaluate
+from model.evaluate import HEADLINE_K, _cell, _markdown, collect, evaluate
 from model.export import output_dirs
 from model.registry import load_registry
 from model.run_model import case_files, synthetic_case_file
@@ -73,9 +73,8 @@ def verdict(low: float, high: float) -> str:
 
 
 def headline_k(info: dict) -> int:
-    """The town's capacity, or the smallest k reported where there is none."""
-    capacity = [k for k, meaning in info["ks"].items() if meaning == "capacity"]
-    return capacity[0] if capacity else min(info["ks"])
+    """The headline list length, or the smallest k reported."""
+    return HEADLINE_K if HEADLINE_K in info["ks"] else min(info["ks"])
 
 
 def lookup(table: pd.DataFrame, rows: str, scope: str, metric: str, k, method: str, against: str = "") -> pd.Series | None:
@@ -278,7 +277,7 @@ def main(argv: list[str] | None = None) -> None:
     banner = "**SYNTHETIC data: made-up cases. These numbers show that the code runs; they are not findings. The generator spreads outbreaks to nearby barangays, so neighbour results are favourable by construction.**"
     out = [f"# {args.label} sensitivity", "", banner if args.label == "SYNTHETIC" else "", "",
            "## What counts as a changed conclusion", "",
-           f"For each town and all towns, on {', '.join(HEADLINE)} (k = the town's capacity, otherwise 3) and against {', '.join(RIVALS)}: "
+           f"For each town and all towns, on {', '.join(HEADLINE)} (k = 3, the headline list length) and against {', '.join(RIVALS)}: "
            "the model is *better* if the 95% interval of model minus rival is wholly above 0, *worse* if wholly below, otherwise *no difference*. "
            "A conclusion changes if a variant's verdict differs from the default's. This rule was fixed before the variants were run. "
            "The same rule applied to every k of each town was added after the first results.",

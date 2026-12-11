@@ -38,7 +38,7 @@ describe("barangay registry file", () => {
     expect(rows[0].psgc).toBe("0500503001");
   });
 
-  it("keeps the sources and accented names, and the inspector capacity (Legazpi unknown)", () => {
+  it("keeps the sources and accented names, and the team's weekly visit ceiling with its status", () => {
     expect(new Set(rows.map((b) => b.populationYear))).toEqual(new Set([2020]));
     for (const b of rows) {
       expect(b.areaKm2).toBeGreaterThan(0);
@@ -46,7 +46,7 @@ describe("barangay registry file", () => {
       expect(b.areaSource).toContain("area_crs");
     }
     expect(rows.find((b) => b.psgc === "0500503050")!.name).toBe("San Vicente Pequeño");
-    expect(towns.map((t) => t.barangaysInspectedPerWeek)).toEqual([3, null]);
+    expect(towns.map((t) => [t.teamVisitsPerWeekMax, t.teamVisitsStatus])).toEqual([[5, "PROVISIONAL"], [5, "assumed, not confirmed"]]);
   });
 
   it("refuses a code that lost its leading zero, a missing value, and a town that is short", () => {

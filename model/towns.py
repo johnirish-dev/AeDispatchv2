@@ -17,7 +17,8 @@ from model import paths
 from model.names import name_key
 
 COLUMNS = ["psgc", "name", "other_names", "expected_barangays", "expected_population", "expected_source",
-           "boundary_file", "boundary_sha256", "barangays_inspected_per_week", "neighbour_tolerance_m"]
+           "boundary_file", "boundary_sha256", "team_visits_per_week_max",
+           "team_visits_status", "neighbour_tolerance_m"]
 
 
 class TownError(ValueError):
@@ -34,8 +35,9 @@ class Town:
     expected_source: str
     boundary_file: str
     boundary_sha256: str
-    barangays_inspected_per_week: int | None  # inspector capacity; None until the health office says
+    team_visits_per_week_max: int | None  # most barangays the health office team can visit in a week (Tier 2); a ceiling
     neighbour_tolerance_m: float | None = None  # computed by model.build_adjacency from the town's outlines
+    team_visits_status: str = ""  # how far the ceiling can be trusted; empty only where there is none
 
     def boundary_path(self, data_dir: Path = paths.DATA) -> Path:
         path = data_dir / self.boundary_file
@@ -66,9 +68,12 @@ def load_towns(path: str | Path = paths.TOWNS) -> list[Town]:
             if not (r["expected_barangays"].isdigit() and r["expected_population"].isdigit()):
                 problems.append(f"line {line}: expected counts must be whole numbers")
                 continue
-            capacity = r["barangays_inspected_per_week"].strip()
-            if capacity and (not capacity.isdigit() or int(capacity) < 1):
-                problems.append(f"line {line}: barangays_inspected_per_week must be empty or a positive whole number")
+            ceiling, status = r["team_visits_per_week_max"].strip(), r["team_visits_status"].strip()
+            if ceiling and (not ceiling.isdigit() or int(ceiling) < 1):
+                problems.append(f"line {line}: team_visits_per_week_max must be empty or a positive whole number")
+                continue
+            if bool(ceiling) != bool(status):
+                problems.append(f"line {line}: team_visits_status says how far the ceiling can be trusted, so give both or neither")
                 continue
             try:
                 tolerance = float(r["neighbour_tolerance_m"]) if r["neighbour_tolerance_m"].strip() else None
@@ -78,7 +83,7 @@ def load_towns(path: str | Path = paths.TOWNS) -> list[Town]:
             towns.append(Town(
                 code, r["name"], tuple(n.strip() for n in r["other_names"].split(";") if n.strip()),
                 int(r["expected_barangays"]), int(r["expected_population"]), r["expected_source"],
-                r["boundary_file"], r["boundary_sha256"], int(capacity) if capacity else None, tolerance,
+                r["boundary_file"], r["boundary_sha256"], int(ceiling) if ceiling else None, tolerance, status,
             ))
     codes = [t.psgc for t in towns]
     if len(set(codes)) != len(codes):

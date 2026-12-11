@@ -18,7 +18,7 @@
         "log_population": 7.619763362070351,
         "log_density": 7.8096075409437695
       },
-      "probability": 0.0009235621200660101
+      "probability": 0.0009235621200651857
     },
     {
       "name": "every feature one standard deviation up",
@@ -36,7 +36,7 @@
         "log_population": 8.413978767862533,
         "log_density": 9.399780310399303
       },
-      "probability": 0.0030057410715169067
+      "probability": 0.0030057410715151264
     },
     {
       "name": "alternating",
@@ -54,7 +54,7 @@
         "log_population": 7.222655659174261,
         "log_density": 10.194866695127068
       },
-      "probability": 0.0004086956595532448
+      "probability": 0.0004086956595527201
     },
     {
       "name": "far from the data",
@@ -72,7 +72,7 @@
         "log_population": 6.031332550485988,
         "log_density": 4.6292620020327035
       },
-      "probability": 0.20583552344770195
+      "probability": 0.2058355234475433
     }
   ]
 }

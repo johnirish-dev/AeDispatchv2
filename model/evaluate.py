@@ -36,18 +36,15 @@ from model.train import run_walk_forward
 from model.weather import StoredMunicipalWeather
 
 METHODS = ["model", "model_town", "boosting", "case_only", "weather_only", "last_week", "upri", "se1_formula", "random"]
-EXTRA_K = (4,)  # reported besides a town's capacity
-UNKNOWN_CAPACITY_K = (3, 4, 5)  # for a town whose capacity is not set; not a real capacity
+LIST_LENGTHS = (3, 4, 5)  # k, the same for every town; not tied to the health office team's visit ceiling
+HEADLINE_K = 3
 FIT_CODE = ["splits.py", "train.py"]  # with the rows themselves, everything a fitted prediction depends on
 RIVALS = ["se1_formula", "last_week", "case_only", "model_town", "random"]
 
 
 def town_ks(town: Town) -> dict[int, str]:
     """k -> what it stands for."""
-    if town.barangays_inspected_per_week is None:
-        return {k: "not a real capacity" for k in UNKNOWN_CAPACITY_K}
-    capacity = town.barangays_inspected_per_week
-    return {capacity: "capacity", **{k: "also reported" for k in EXTRA_K if k != capacity}}
+    return {k: "headline list length" if k == HEADLINE_K else "list length" for k in LIST_LENGTHS}
 
 
 def cache_key(rows: pd.DataFrame, features: list[str], split: SplitSettings, boosting: bool, code: dict[str, str] | None = None) -> str:
@@ -267,6 +264,7 @@ def report(table: pd.DataFrame, facts: dict, run_facts: dict, label: str, calend
         "- **Reporting delay (weeks):** " + ", ".join(f"{town} {n}" for town, n in run_facts.get("delays", {}).items()) + ".",
         f"- **Pooled:** predictions from all walk-forward folds are pooled; fold metrics are not averaged. Every method ranks the same rows.",
         f"- **Ties:** equal scores are ordered at random, averaged over {rm.TIE_DRAWS} seeded draws, the same draws for every method. **Random** itself is not drawn: its values are the exact expectation of a random order (its PR-AUC treats a week drawn twice by the bootstrap as two sets of rows).",
+        "- **k** is a list length (the top k of the ranking), not a number of visits the health office can make.",
         "- **Precision@k and NDCG@k:** positives are rows with label 1; per town and week, averaged over town-weeks with at least one positive. **PR-AUC:** average precision over all pooled rows (a random order gives about the base rate).",
         f"- **Intervals:** 95%, from {rm.RESAMPLES} seeded resamples of whole weeks. Neighbouring weeks are alike and labels overlap by a week, so the true uncertainty is probably wider.",
         "- **Differences:** model minus the other method on the same resamples. An interval wholly above 0 favours the model.",

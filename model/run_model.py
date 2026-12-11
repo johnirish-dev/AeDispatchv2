@@ -187,7 +187,7 @@ def main(argv: list[str] | None = None) -> None:
     folds = result.predictions.assign(source="walk-forward")
     for frame, name in ((folds, "scores_walk_forward"), (latest, "scores_latest")):
         if len(frame):
-            scores_table(frame, towns, args.label).to_csv(table_dir / f"{args.label}_{name}.csv", index=False, lineterminator="\n")
+            scores_table(frame, args.label).to_csv(table_dir / f"{args.label}_{name}.csv", index=False, lineterminator="\n")
     print(f"Model: C = {model.c:g}, {'calibrated' if not model.calibration_note else model.calibration_note}; wrote {model_path.relative_to(paths.ROOT)}")
     if model.c_edge:
         print(f"WARNING: the final model's C ({model.c:g}) is the {model.c_edge} value of its grid {list(model.c_grid)}; recorded in the model file as regularisation_c_at_grid_edge")

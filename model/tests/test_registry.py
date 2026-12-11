@@ -22,10 +22,10 @@ def join(folder, rows=TWO, census=None, expected=2, total=None):
 
 # ---- the town list ------------------------------------------------------------------------------
 
-def test_the_town_list_has_the_confirmed_counts_and_capacity():
+def test_the_town_list_has_the_confirmed_counts_and_team_visit_ceiling():
     assert [(t.psgc, t.expected_barangays, t.expected_population) for t in TOWNS] == [(DARAGA, 54, 133_893), (LEGAZPI, 70, 209_533)]
     assert all("Table 5" in t.expected_source and "psa.gov.ph" in t.expected_source for t in TOWNS)
-    assert [t.barangays_inspected_per_week for t in TOWNS] == [3, None]  # Daraga 3; Legazpi not known
+    assert [(t.team_visits_per_week_max, t.team_visits_status) for t in TOWNS] == [(5, "PROVISIONAL"), (5, "assumed, not confirmed")]
     for t in TOWNS:
         assert t.boundary_path().exists()  # also checks the SHA-256
 
