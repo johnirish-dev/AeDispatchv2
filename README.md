@@ -1,6 +1,6 @@
 # AeDispatch v2
 
-Early-warning decision support for municipal dengue vector control in towns of Albay (Daraga and the City of Legazpi so far). A risk model trained on barangay-week case history ranks the barangays, and a Max Heap queue schedules inspections under the health office's limited capacity. An officer confirms every dispatch.
+Early-warning decision support for municipal dengue vector control in towns of Albay (Daraga and the City of Legazpi so far). A risk model trained on barangay-week case history ranks the barangays. The officer app shows two kinds of recommendation: **Tier 1**, for any barangay that qualifies, and **Tier 2**, a health office team visit to a confirmed cluster, ordered by a Max Heap. The officer confirms each one and passes it on as the office does today. The only input from the health office is the weekly case file. BHW and resident apps are optional.
 
 Case data has been requested from both towns. The project works with whichever town's data arrives, and nothing assumes a particular town.
 
@@ -43,7 +43,7 @@ py -3.13 -m venv .venv
 
 ## Towns, barangay registry and week calendar
 
-`data/registry/towns.csv` lists the towns the project knows: PSGC code, name, expected number of barangays and population (with their sources), the boundary file and its SHA-256, and the number of barangays the inspectors can visit a week (**Daraga: 3**, from four inspectors, usually three in the field, who together cover 3 to 4 barangays a week; **City of Legazpi: not set** until its health office says). Everything else reads this list.
+`data/registry/towns.csv` lists the towns the project knows: PSGC code, name, expected number of barangays and population (with their sources), the boundary file and its SHA-256, and the most barangays the team can visit for Tier 2 in a week (**Daraga: 5**, PROVISIONAL; at most one per working day, sometimes only 1; a ceiling, not a target; **City of Legazpi: 5**, assumed, not confirmed). Everything else reads this list.
 
 | Town | PSGC | Barangays | Population (2020) |
 |---|---|---|---|
@@ -118,7 +118,7 @@ Can take more than 10 minutes on the SYNTHETIC data and needs free memory (close
 - **Walk-forward folds:** training uses only rows whose label was already known. Defaults: at least 52 weeks of training and at least 50 positive training rows (a fold with fewer is skipped and recorded), refit every 4 weeks, nothing held back. All are settings, to be decided again when real data arrives.
 - **Models:** L2 logistic regression with balanced class weights, its strength chosen inside the training window, calibrated on out-of-fold scores and folded into the coefficients; gradient boosting as a benchmark that stays in Python.
 - **Model file:** feature order, scaling, coefficients, intercept, calibration, label and split settings, each town's delay and training window, input file hashes and library versions. Risk cut-offs are empty until a later stage. `tests/fixtures/shared/model_predict.json` and `model_features_case.json` are for checking the app's calculation against Python.
-- **Scores:** barangays are ranked within their own town. A "top" mark appears only where weekly capacity is set (Daraga 3).
+- **Scores:** barangays are ranked within their own town.
 
 ## Evaluation
 
@@ -126,7 +126,7 @@ Can take more than 10 minutes on the SYNTHETIC data and needs free memory (close
 .venv\Scripts\python -m model.evaluate
 ```
 
-Pools the walk-forward predictions and compares the model with: itself plus a town indicator, gradient boosting, case-count-only, weather-only, last week's cases, an adaptation of a transmission-acceleration alarm, the SE1 fixed-weight score (case and weather data only) and a random order. It reports PR-AUC, Precision@k and NDCG@k (on the label, and again on outbreak onsets only), outbreak onsets caught or missed and lead time with look-backs of 4 weeks (main), 2 and 8, each beside a random order's catch rate, each town and all towns, on all rows and on rows labelled by the usual-high rule only, with 95% intervals from resampling whole weeks. Exact definitions are written at the top of the report it produces: `reports/SYNTHETIC_evaluation.md` (REAL runs write to `data/private/`). Ties are ordered at random and averaged over seeded draws. **Results on SYNTHETIC data show that the code runs; they are not findings.** The dispatch replay is not built yet.
+Pools the walk-forward predictions and compares the model with: itself plus a town indicator, gradient boosting, case-count-only, weather-only, last week's cases, an adaptation of a transmission-acceleration alarm, the SE1 fixed-weight score (case and weather data only) and a random order. It reports PR-AUC, Precision@k and NDCG@k (on the label, and again on outbreak onsets only), outbreak onsets caught or missed and lead time with look-backs of 4 weeks (main), 2 and 8, each beside a random order's catch rate, each town and all towns, on all rows and on rows labelled by the usual-high rule only, with 95% intervals from resampling whole weeks. Exact definitions are written at the top of the report it produces: `reports/SYNTHETIC_evaluation.md` (REAL runs write to `data/private/`). Ties are ordered at random and averaged over seeded draws. **Results on SYNTHETIC data show that the code runs; they are not findings.**
 
 ```
 .venv\Scripts\python -m model.sensitivity
@@ -140,6 +140,13 @@ Repeats the comparison at reporting delays of 0, 1, 2 and 3 weeks and with neigh
 ```
 
 The first refits the model without the neighbour feature and without the weather features, and repeats the comparison on damaged case counts (10% of barangay-weeks lost; 70% of cases recorded), judged against the undamaged labels. The second splits each town's barangays into thirds by population and reports positives, places in the weekly top k, recall and outbreak onsets caught for each. Reports: `reports/SYNTHETIC_robustness.md` and `reports/SYNTHETIC_fairness.md`.
+
+```
+.venv\Scripts\python -m model.replay
+npm run perf:heap
+```
+
+The first replays the test weeks under the two tiers. Tier 1: barangays at or above a probability cut-off (or with an open cluster), against baselines given the same number of recommendations. Tier 2: team visits to clusters (3 or more cases in a purok, or in the barangay where there are no puroks, in the two latest known weeks) under a ceiling of 5, 3 or 1 a week, in model order and in case-count order. Fixed numbers of visits a week are a secondary comparison. It is an indicator only (a recommendation or visit is assumed not to change later cases), and visits are simulated: the app records none. Report: `reports/SYNTHETIC_replay.md`. The second times the Max Heap against sorting the whole list again at 54 to 42,010 barangays with made-up scores, and writes `reports/heap_performance.md`.
 
 ## Weather
 
