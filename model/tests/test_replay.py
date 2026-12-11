@@ -1,0 +1,113 @@
+import numpy as np
+import pytest
+
+from model.replay import (cluster_rule, covered, episodes, flags_before, gaps, onset_hits, queue, same_number, sequential,
+                          team_queue)
+
+
+def keys(draws, weeks, n, seed=1):
+    return np.random.default_rng(seed).random((draws, weeks, n))
+
+
+def visits_of(visited, draw, week):
+    return sorted(np.flatnonzero(visited[draw, week]).tolist())
+
+
+def test_sequential_covers_every_barangay_equally_over_all_starts():
+    visited = sequential(7, 14, 3)
+    assert (visited.sum(axis=2) == 3).all()
+    assert len(set(visited.sum(axis=(0, 1)).tolist())) == 1  # every barangay the same number of times
+    assert visits_of(visited, 0, 0) == [0, 1, 2] and visits_of(visited, 0, 2) == [0, 1, 6]  # round and round
+    longest, never = gaps(visited)
+    assert longest.max() == 3 and not never.any()  # ceil(7 / 3)
+
+
+@pytest.mark.parametrize("skip", [0, 2, 4])
+@pytest.mark.parametrize("reserve", [False, True])
+def test_no_barangay_is_visited_again_within_the_skip(skip, reserve):
+    score = np.random.default_rng(3).random((30, 20))
+    visited = queue(score, keys(5, 30, 20), 3, skip, reserve)
+    assert (visited.sum(axis=2) == 3).all()
+    for lag in range(1, skip + 1):
+        assert not (visited[:, lag:] & visited[:, :-lag]).any()
+
+
+def test_queue_takes_the_highest_scores():
+    score = np.array([[5.0, 4.0, 3.0, 2.0, 1.0]] * 3)
+    visited = queue(score, keys(2, 3, 5), 2, 1)
+    assert [visits_of(visited, 0, t) for t in range(3)] == [[0, 1], [2, 3], [0, 1]]
+
+
+def test_reserved_slot_goes_to_the_longest_unvisited():
+    score = np.array([[9.0, 8.0, 3.0, 2.0, 1.0]] * 4)
+    visited = queue(score, keys(2, 4, 5), 2, 0, reserve=True)
+    # one place by score (always 0); the other: never visited by score (1, 2, 3), then (4)
+    assert [visits_of(visited, 0, t) for t in range(4)] == [[0, 1], [0, 2], [0, 3], [0, 4]]
+
+
+def test_too_long_a_skip_is_refused():
+    with pytest.raises(ValueError):
+        queue(np.zeros((3, 4)), keys(1, 3, 4), 2, 4)
+
+
+def test_waits_and_never_visited_by_hand():
+    visited = np.zeros((1, 6, 2), dtype=bool)
+    visited[0, [1, 4], 0] = True
+    longest, never = gaps(visited)
+    assert longest.tolist() == [[3, 7]] and never.tolist() == [[False, True]]
+
+
+def test_onsets_and_positive_weeks_by_hand():
+    visited = np.zeros((2, 10, 2), dtype=bool)
+    visited[0, 3, 0] = True  # two weeks before the onset in week 5
+    visited[1, 5, 0] = True  # only in the onset week
+    onsets = [(0, 5, [1, 2, 3, 4, 5])]
+    before, at = onset_hits(visited, onsets, 4)
+    assert before.tolist() == [0.5] and at.tolist() == [0.5]
+    assert onset_hits(visited, onsets, 1)[0].tolist() == [0.0]
+    assert covered(visited, [(0, 5), (0, 9), (1, 5)], recent=4).tolist() == [1.0, 0.5, 0.0]  # week 9 reaches back to week 5
+
+
+def test_the_cluster_rule_uses_the_two_latest_known_weeks_and_puroks_where_there_are_any():
+    cases = np.zeros((6, 2))
+    cases[2] = [3, 2]
+    cases[3] = [0, 1]
+    count, active = cluster_rule(cases, {}, delay=1)
+    assert count[:, 1].tolist() == [0, 0, 0, 2, 3, 1]  # the weeks ending one week back
+    assert active[:, 0].tolist() == [False, False, False, True, True, False]
+    assert active[:, 1].tolist() == [False, False, False, False, True, False]
+    # three cases split over two puroks do not make a cluster
+    puroks = {0: {"1": np.array([0, 0, 2, 0, 0, 0.0]), "2": np.array([0, 0, 1, 0, 0, 0.0])}}
+    assert not cluster_rule(cases, puroks, delay=0)[1][:, 0].any()
+
+
+def test_episodes_are_unbroken_runs():
+    active = np.array([[1, 0], [1, 1], [0, 1], [1, 0]], dtype=bool)
+    spans = episodes(active, np.array([True, False]))
+    assert spans == [(0, 0, 1, True), (0, 3, 3, False), (1, 1, 2, False)]
+
+
+def test_the_team_visits_each_cluster_once_up_to_the_ceiling():
+    active = np.array([[1, 1, 1], [1, 1, 1], [0, 0, 1]], dtype=bool)
+    spans = episodes(active, np.zeros(3, dtype=bool))
+    score = np.array([[3.0, 2.0, 1.0]] * 3)
+    run = team_queue(active, spans, score, np.zeros((3, 3)), 1)
+    assert run["picks"] == [[0], [1], [2]] and run["waiting"].tolist() == [3, 2, 1]
+    assert run["day"].tolist() == [0, 7, 14]
+    run = team_queue(active, spans, score, np.zeros((3, 3)), 5)
+    assert run["picks"] == [[0, 1, 2], [], []] and run["day"].tolist() == [0, 1, 2]
+
+
+def test_a_baseline_gets_the_same_number_each_week():
+    score = np.array([[1.0, 3.0, 2.0], [3.0, 1.0, 2.0]])
+    visited = same_number(score, keys(4, 2, 3), np.array([2, 0]))
+    assert (visited[:, 0] == [False, True, True]).all() and not visited[:, 1].any()
+
+
+def test_flags_before_a_cluster_and_their_lead():
+    model = np.zeros((10, 1))
+    model[[3, 5], 0] = 0.5
+    active = np.zeros((10, 1), dtype=bool)
+    active[6:8] = True
+    data = {"model": model, "active": active, "active_before": np.array([False])}
+    assert flags_before(data, 0.1).tolist() == [1, 1, 3, 8, 2]
