@@ -117,7 +117,7 @@ Can take more than 10 minutes on the SYNTHETIC data and needs free memory (close
 - **One model for every town with data.** Weather is the same for all barangays of a town, so it can shift risk but not change their order within a town; Daraga and Legazpi have identical weather.
 - **Walk-forward folds:** training uses only rows whose label was already known. Defaults: at least 52 weeks of training and at least 50 positive training rows (a fold with fewer is skipped and recorded), refit every 4 weeks, nothing held back. All are settings, to be decided again when real data arrives.
 - **Models:** L2 logistic regression with balanced class weights, its strength chosen inside the training window, calibrated on out-of-fold scores and folded into the coefficients; gradient boosting as a benchmark that stays in Python.
-- **Model file:** feature order, scaling, coefficients, intercept, calibration, label and split settings, each town's delay and training window, input file hashes and library versions. Risk cut-offs are empty until a later stage. `tests/fixtures/shared/model_predict.json` and `model_features_case.json` are for checking the app's calculation against Python.
+- **Model file:** feature order, scaling, coefficients, intercept, calibration, label and split settings, each town's delay and training window, input file hashes and library versions. Risk cut-offs are PROVISIONAL (see below). `tests/fixtures/shared/model_predict.json` and `model_features_case.json` are for checking the app's calculation against Python.
 - **Scores:** barangays are ranked within their own town.
 
 ## Evaluation
@@ -147,6 +147,12 @@ npm run perf:heap
 ```
 
 The first replays the test weeks under the two tiers. Tier 1: barangays at or above a probability cut-off (or with an open cluster), against baselines given the same number of recommendations. Tier 2: team visits to clusters (3 or more cases in a purok, or in the barangay where there are no puroks, in the two latest known weeks) under a ceiling of 5, 3 or 1 a week, in model order and in case-count order. Fixed numbers of visits a week are a secondary comparison. It is an indicator only (a recommendation or visit is assumed not to change later cases), and visits are simulated: the app records none. Report: `reports/SYNTHETIC_replay.md`. The second times the Max Heap against sorting the whole list again at 54 to 42,010 barangays with made-up scores, and writes `reports/heap_performance.md`.
+
+```
+.venv\Scripts\python -m model.cutoffs
+```
+
+Sets the three boundaries between the risk levels Low, Moderate, Elevated and High, and compares ways of choosing them: multiples of the base rate (the PROVISIONAL default, written to the model file), precision targets, and workload. Tier 1 is Elevated or High, or an open Tier 2 cluster. In the report, each walk-forward fold takes its boundaries from earlier weeks only, and only from weeks whose outcome was already known. The model file's values come from the base rate of all the walk-forward test weeks with a known outcome (on the SYNTHETIC data, 1.3% over decision weeks 2020-W33 to 2026-W46), so they are for later weeks and the report does not measure them. It uses saved predictions and changes only `cut_offs` in the model file. Report: `reports/SYNTHETIC_cutoffs.md`. The values are to be chosen again on real data.
 
 ## Weather
 

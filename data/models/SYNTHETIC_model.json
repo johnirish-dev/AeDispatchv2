@@ -106,7 +106,23 @@
   ],
   "regularisation_c_at_grid_edge": "lowest",
   "constant_features": [],
-  "cut_offs": null,
+  "cut_offs": {
+    "status": "PROVISIONAL",
+    "method": "multiples of the base rate of the walk-forward test weeks",
+    "base_rate": 0.012972279767189504,
+    "multiples": {
+      "moderate": 2,
+      "elevated": 5,
+      "high": 10
+    },
+    "moderate": 0.02594455953437901,
+    "elevated": 0.06486139883594752,
+    "high": 0.12972279767189504,
+    "rule": "a probability at or above a boundary has that level; below moderate is Low",
+    "tier1_from": "elevated",
+    "rows": 40548,
+    "positives": 526
+  },
   "label": {
     "horizon_weeks": 2,
     "label": "barangay_count",

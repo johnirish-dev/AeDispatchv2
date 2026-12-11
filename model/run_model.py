@@ -173,6 +173,9 @@ def main(argv: list[str] | None = None) -> None:
         model, train, dataset, split, data_label=args.label, delays=town_delays(data, calendar),
         inputs=input_files([f.path for f in files]), towns=towns, calendar=calendar,
     )
+    from model.cutoffs import model_cut_offs  # imported here: model.cutoffs reads this module
+
+    document["cut_offs"] = model_cut_offs(result.predictions)
     model_path = model_dir / f"{args.label}_model.json"
     write_model(document, model_path)
     if args.label == "SYNTHETIC" and not args.cases:

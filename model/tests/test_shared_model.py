@@ -54,7 +54,9 @@ def test_the_hand_worked_feature_case(tmp_path):
 
 def test_the_model_file_is_labelled_synthetic_and_matches_its_inputs():
     document = load_model(MODEL_FILE)
-    assert document["data_label"] == "SYNTHETIC" and "not findings" in document["note"] and document["cut_offs"] is None
+    assert document["data_label"] == "SYNTHETIC" and "not findings" in document["note"]
+    cuts = document["cut_offs"]
+    assert cuts["status"] == "PROVISIONAL" and 0 < cuts["moderate"] < cuts["elevated"] < cuts["high"] < 1
     assert document["features"] == list(DEFAULT_FEATURES) and not document["town_indicator"]
     for name, path in input_files(synthetic_case_file()).items():
         assert document["inputs_sha256"][name] == file_sha256(path), f"{name} changed: rerun python -m model.run_model"
