@@ -11,7 +11,7 @@ import { WeekCalendar } from "../../registry/weekCalendar";
 import { activeModel, ActiveModel } from "../modelInstall";
 import { StoredWeather, loadStoredWeather, townWeather } from "../weather/daily";
 import { manilaToday } from "../weather/update";
-import { CLUSTER_MIN_CASES, clusterCount } from "./cluster";
+import { clusterStatus } from "./cluster";
 import { FeatureInput, WEATHER_DELAY, featuresAt, weatherFeatures } from "./features";
 import { levelOf, probability, tier1Level } from "./predict";
 
@@ -24,7 +24,11 @@ export interface ScoreOptions {
 
 export type ScoreResult =
   | { status: "scored" | "unchanged"; runId: number; week: string; casesTo: string }
-  | { status: "waiting_for_weather"; week: string; casesTo: string; weatherTo: string; needs: string; clusters: { psgc: string; count: number }[] };
+  | {
+      status: "waiting_for_weather"; week: string; casesTo: string; weatherTo: string; needs: string;
+      clusters: { psgc: string; count: number }[];
+      possible: { psgc: string; total: number }[];
+    };
 
 interface CaseData {
   cases: Map<string, Map<number, number>>;
@@ -62,13 +66,12 @@ function evaluate(c: Context, origin: number) {
   return c.input.barangays
     .filter((b) => b.townPsgc === c.town)
     .map((b) => {
-      const count = clusterCount(c.data.cases.get(b.psgc) ?? new Map(), c.data.puroks.get(b.psgc), origin, c.delay);
-      const cluster = count >= CLUSTER_MIN_CASES;
+      const { count, total, confirmed: cluster, possible } = clusterStatus(c.data.cases.get(b.psgc) ?? new Map(), c.data.puroks.get(b.psgc), origin, c.delay);
       const row = features.rows.get(b.psgc);
       const p = row ? probability(c.model.model, row.features) : null;
       const level = p === null ? null : levelOf(c.model.model, p);
       return {
-        psgc: b.psgc, probability: p, level, cluster, count, row, reason: features.missing.get(b.psgc) ?? "",
+        psgc: b.psgc, probability: p, level, cluster, count, possibleTotal: possible ? total : null, row, reason: features.missing.get(b.psgc) ?? "",
         onList: cluster || (level !== null && level >= tier1Level(c.model.model)),
       };
     });
@@ -112,11 +115,13 @@ export function scoreTown(db: Db, townPsgc: string, options: ScoreOptions = {}):
   if (!weatherFeatures(weather, origin)) {
     // no run is stored, so the last scores stay; clusters need no weather and are still reported
     const complete = [...weather.rain.keys()];
+    const found = evaluate(context, origin);
     return {
       status: "waiting_for_weather", week, casesTo,
       weatherTo: complete.length ? calendar.weeks[Math.max(...complete)].label : "none",
       needs: calendar.weeks[origin - WEATHER_DELAY].label,
-      clusters: evaluate(context, origin).filter((r) => r.cluster).map((r) => ({ psgc: r.psgc, count: r.count })),
+      clusters: found.filter((r) => r.cluster).map((r) => ({ psgc: r.psgc, count: r.count })),
+      possible: found.flatMap((r) => (r.possibleTotal === null ? [] : [{ psgc: r.psgc, total: r.possibleTotal }])),
     };
   }
 
@@ -139,12 +144,12 @@ export function scoreTown(db: Db, townPsgc: string, options: ScoreOptions = {}):
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
     ).run(townPsgc, week, model.versionId, casesTo, lastWeather, imports[imports.length - 1], (options.now ?? new Date()).toISOString()).lastInsertRowid);
     for (const i of imports) db.prepare("INSERT INTO score_run_import (run_id, import_id) VALUES (?, ?)").run(id, i);
-    const scored = db.prepare("INSERT INTO score (run_id, psgc, probability, level, tier1, cluster, new_this_week, features) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
-    const unscored = db.prepare("INSERT INTO score_missing (run_id, psgc, reason, cluster, new_this_week) VALUES (?, ?, ?, ?, ?)");
+    const scored = db.prepare("INSERT INTO score (run_id, psgc, probability, level, tier1, cluster, new_this_week, possible_total, features) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+    const unscored = db.prepare("INSERT INTO score_missing (run_id, psgc, reason, cluster, new_this_week, possible_total) VALUES (?, ?, ?, ?, ?, ?)");
     for (const r of results) {
       const isNew = Number(r.onList && !before.has(r.psgc));
-      if (r.probability === null) unscored.run(id, r.psgc, r.reason, Number(r.cluster), isNew);
-      else scored.run(id, r.psgc, r.probability, r.level, Number(r.onList), Number(r.cluster), isNew, JSON.stringify(r.row!.features));
+      if (r.probability === null) unscored.run(id, r.psgc, r.reason, Number(r.cluster), isNew, r.possibleTotal);
+      else scored.run(id, r.psgc, r.probability, r.level, Number(r.onList), Number(r.cluster), isNew, r.possibleTotal, JSON.stringify(r.row!.features));
     }
     return id;
   })();
@@ -160,6 +165,8 @@ export interface QueueRow {
   newThisWeek: boolean;
   /** Why there is no score; empty when there is one. */
   reason: string;
+  /** The barangay total where a cluster is possible but not confirmed; otherwise null. */
+  possibleTotal: number | null;
 }
 
 export interface Queue {
@@ -173,6 +180,8 @@ export interface Queue {
   tier1: QueueRow[];
   /** Open clusters, for the health office team, in the order to visit. */
   tier2: QueueRow[];
+  /** Possible clusters: shown to the officer, not sent to the team. */
+  possible: QueueRow[];
   notScored: QueueRow[];
   /** The most barangays the team can visit in a week; null if not known. A ceiling, not a target. */
   teamVisitsPerWeekMax: number | null;
@@ -184,11 +193,11 @@ export function queueFor(db: Db, townPsgc: string): Queue | undefined {
     | { id: number; decision_week: string; last_case_week: string; last_weather_week: string }
     | undefined;
   if (!run) return undefined;
-  type Stored = { psgc: string; name: string; probability: number | null; level: number | null; tier1: number; cluster: number; new_this_week: number; reason: string };
+  type Stored = { psgc: string; name: string; probability: number | null; level: number | null; tier1: number; cluster: number; new_this_week: number; reason: string; possible_total: number | null };
   const rows = db.prepare(
-    `SELECT s.psgc, b.name, s.probability, s.level, s.tier1, s.cluster, s.new_this_week, '' AS reason FROM score s JOIN barangay b ON b.psgc = s.psgc WHERE s.run_id = ?
+    `SELECT s.psgc, b.name, s.probability, s.level, s.tier1, s.cluster, s.new_this_week, '' AS reason, s.possible_total FROM score s JOIN barangay b ON b.psgc = s.psgc WHERE s.run_id = ?
      UNION ALL
-     SELECT m.psgc, b.name, NULL, NULL, m.cluster, m.cluster, m.new_this_week, m.reason FROM score_missing m JOIN barangay b ON b.psgc = m.psgc WHERE m.run_id = ?`,
+     SELECT m.psgc, b.name, NULL, NULL, m.cluster, m.cluster, m.new_this_week, m.reason, m.possible_total FROM score_missing m JOIN barangay b ON b.psgc = m.psgc WHERE m.run_id = ?`,
   ).all(run.id, run.id) as Stored[];
 
   // Max Heap: highest probability first, equal ones by code. A cluster without a score goes to the front.
@@ -197,13 +206,14 @@ export function queueFor(db: Db, townPsgc: string): Queue | undefined {
   const by = new Map(rows.map((r) => [r.psgc, r]));
   const ordered = heap.topK(heap.size).map((e) => by.get(String(e.id))!);
   const row = (r: Stored): QueueRow => ({
-    psgc: r.psgc, name: r.name, probability: r.probability, level: r.level, cluster: r.cluster === 1, newThisWeek: r.new_this_week === 1, reason: r.reason,
+    psgc: r.psgc, name: r.name, probability: r.probability, level: r.level, cluster: r.cluster === 1, newThisWeek: r.new_this_week === 1, reason: r.reason, possibleTotal: r.possible_total,
   });
   return {
     runId: run.id, week: run.decision_week, casesTo: run.last_case_week, weatherTo: run.last_weather_week,
     ranked: ordered.filter((r) => r.probability !== null).map(row),
     tier1: ordered.filter((r) => r.tier1 === 1).map(row),
     tier2: ordered.filter((r) => r.cluster === 1).map(row),
+    possible: ordered.filter((r) => r.possible_total !== null).map(row),
     notScored: ordered.filter((r) => r.probability === null).map(row),
     teamVisitsPerWeekMax: loadTowns().find((t) => t.psgc === townPsgc)?.teamVisitsPerWeekMax ?? null,
   };

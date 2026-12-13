@@ -122,6 +122,7 @@ def build() -> dict:
             expected.append({
                 "psgc": code, "features": {k: float(v) for k, v in row.items()}, "neighbours": int(rows["neighbour_count"].iloc[i]),
                 "probability": probabilities[i], "level": int(levels[i]), "cluster": cluster,
+                "possible_total": int(panel["total"][origin, i]) if panel["possible"][origin, i] else None,
                 "on_list": bool(levels[i] >= tier1_from or cluster),
             })
         variants.append({"title": title, "counts": counts, "expected": expected})

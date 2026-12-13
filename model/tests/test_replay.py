@@ -77,7 +77,8 @@ def test_the_cluster_rule_uses_the_two_latest_known_weeks_and_puroks_where_there
     cases = np.zeros((6, 2))
     cases[2] = [3, 2]
     cases[3] = [0, 1]
-    count, active = cluster_rule(cases, {}, delay=1)
+    count, active, possible, _ = cluster_rule(cases, {}, delay=1)
+    assert not possible.any()
     assert count[:, 1].tolist() == [0, 0, 0, 2, 3, 1]  # the weeks ending one week back
     assert active[:, 0].tolist() == [False, False, False, True, True, False]
     assert active[:, 1].tolist() == [False, False, False, False, True, False]
@@ -86,18 +87,23 @@ def test_the_cluster_rule_uses_the_two_latest_known_weeks_and_puroks_where_there
     assert not cluster_rule(cases, puroks, delay=0)[1][:, 0].any()
 
 
-def test_a_week_with_only_a_total_counts_as_that_total_in_each_purok():
+def test_cases_without_a_purok_make_a_cluster_possible_never_confirmed():
     calendar = WeekCalendar.load(paths.WEEK_CALENDAR)
     start = calendar.index("2026-W01")
     code = "0500503001"
-    weeks = [calendar.weeks[start + i].label for i in range(4)]
-    barangay_weeks = pd.DataFrame({"psgc": code, "week_label": weeks, "cases": [2, 2, 0, 3]})
-    purok_weeks = pd.DataFrame(  # week 0 split over two puroks, week 1 a total only
-        {"psgc": code, "week_label": [weeks[0], weeks[0]], "purok": ["1", "2"], "cases": [1, 1]})
+    weeks = [calendar.weeks[start + i].label for i in range(8)]
+    totals = [2, 2, 0, 3, 3, 1, 1, 1]
+    barangay_weeks = pd.DataFrame({"psgc": code, "week_label": weeks, "cases": totals})
+    purok_weeks = pd.DataFrame(  # weeks 0, 4 and 6 have puroks, the others a total only
+        {"psgc": code, "week_label": [weeks[0], weeks[0], weeks[4], weeks[6]], "purok": ["1", "2", "1", "2"], "cases": [1, 1, 3, 1]})
     data = SimpleNamespace(barangay_weeks=barangay_weeks, purok_weeks=purok_weeks)
     panel = case_panel(data, calendar, [code], delay=0)
-    assert panel["count"][start : start + 4, 0].tolist() == [1, 3, 2, 3]  # 1 + the total of 2; then totals alone
-    assert panel["active"][start : start + 4, 0].tolist() == [False, True, False, True]
+    at = slice(start, start + 8)
+    assert panel["count"][at, 0].tolist() == [1, 1, 2, 3, 3, 3, 1, 1]  # recorded puroks, or totals where there are none
+    assert panel["active"][at, 0].tolist() == [False, False, False, True, True, True, False, False]
+    # week 1: 1 recorded in a purok plus 2 without one could be 3. Week 7: 1 + 1 could not.
+    assert panel["possible"][at, 0].tolist() == [False, True, False, False, False, False, False, False]
+    assert panel["total"][start + 1, 0] == 4
 
 
 def test_episodes_are_unbroken_runs():

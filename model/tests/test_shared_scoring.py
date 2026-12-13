@@ -24,6 +24,8 @@ def test_the_scoring_fixture_is_current_and_covers_the_cases_it_is_meant_to():
     stored = json.loads(fixture.FILE.read_text(encoding="utf-8"))
     _same(stored, json.loads(json.dumps(fixture.build())))
     together, behind = (v["expected"] for v in stored["variants"])
-    assert together[0]["cluster"] and not together[1]["cluster"]  # total-only week counted; a split over puroks is not
+    assert not together[0]["cluster"] and together[0]["possible_total"] == 4  # puroks one week, only a total the next
+    assert not together[1]["cluster"] and together[1]["possible_total"] is None  # three cases split over two puroks
+    assert together[2]["cluster"]
     assert any(a["neighbours"] > b["neighbours"] for a, b in zip(together, behind))  # the border neighbours drop out
     assert any(row["on_list"] for row in together) and not all(row["on_list"] for row in together)

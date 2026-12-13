@@ -215,6 +215,13 @@ CREATE TABLE score_missing (
 );
 `;
 
+// A cluster that cannot be confirmed because some cases have no purok: the barangay's total, kept
+// beside the confirmed flag. Empty for no possible cluster.
+const POSSIBLE_CLUSTER = `
+ALTER TABLE score ADD COLUMN possible_total INTEGER;
+ALTER TABLE score_missing ADD COLUMN possible_total INTEGER;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { name: "001_staff", sql: STAFF },
   { name: "002_registry", sql: REGISTRY },
@@ -225,4 +232,5 @@ export const MIGRATIONS: Migration[] = [
   { name: "007_decisions", sql: DECISIONS },
   { name: "008_weather", sql: WEATHER },
   { name: "009_run_inputs", sql: RUN_INPUTS },
+  { name: "010_possible_cluster", sql: POSSIBLE_CLUSTER },
 ];
