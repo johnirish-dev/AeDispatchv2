@@ -26,6 +26,7 @@ export interface OfficerUser {
   username: string;
   displayName: string;
   role: string;
+  townPsgc: string;
 }
 
 interface Session {
@@ -120,11 +121,13 @@ export class SessionManager {
 
 // ---- access checks (middleware) ----------------------------------------------
 
-export function requireOfficer(sessions: SessionManager): RequestHandler {
+export function requireOfficer(db: Db, sessions: SessionManager): RequestHandler {
   return (req, _res, next) => {
     const session = sessions.find(req, OFFICER_COOKIE, "officer");
-    if (!session?.user) return next(new AppError(401, "Sign in as a health officer."));
-    req.officer = session.user;
+    // read again each time: an account disabled or moved by a command takes effect at once
+    const staff = session?.user && findStaffByUsername(db, session.user.username);
+    if (!session?.user || !staff?.active || !staff.townPsgc) return next(new AppError(401, "Sign in as a health officer."));
+    req.officer = { ...session.user, townPsgc: staff.townPsgc };
     next();
   };
 }
@@ -154,15 +157,16 @@ export function authRoutes(db: Db, sessions: SessionManager): Router {
 
     const staff = findStaffByUsername(db, username);
     const ok = verifyPassword(password, staff ? staff.passwordHash : DUMMY_HASH);
-    if (!staff || !ok) throw new AppError(401, "Wrong username or password.");
+    if (!staff || !ok || !staff.active) throw new AppError(401, "Wrong username or password.");
+    if (!staff.townPsgc) throw new AppError(403, "This account has no town yet. Ask your administrator to set it.");
 
-    const user: OfficerUser = { id: staff.id, username: staff.username, displayName: staff.displayName, role: staff.role };
+    const user: OfficerUser = { id: staff.id, username: staff.username, displayName: staff.displayName, role: staff.role, townPsgc: staff.townPsgc };
     sessions.start(res, OFFICER_COOKIE, { kind: "officer", userId: staff.id, user });
     res.json({ user });
   });
 
   // The signed-in officer types the password again. A wrong one is a 403 (not a 401, which would send the page to the sign-in).
-  router.post("/confirm", requireOfficer(sessions), (req, res) => {
+  router.post("/confirm", requireOfficer(db, sessions), (req, res) => {
     const body = v.bodyObject(req.body);
     const password = typeof body.password === "string" ? body.password : "";
     if (password === "") throw new AppError(400, "Enter your password.");
@@ -176,7 +180,7 @@ export function authRoutes(db: Db, sessions: SessionManager): Router {
     res.json({ ok: true });
   });
 
-  router.get("/me", requireOfficer(sessions), (req, res) => {
+  router.get("/me", requireOfficer(db, sessions), (req, res) => {
     res.json({ user: req.officer });
   });
 

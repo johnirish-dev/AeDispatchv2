@@ -3,10 +3,10 @@ import { SessionManager } from "./api/auth";
 import { createApp } from "./app";
 import { openDatabase } from "./db/connection";
 import { runMigrations } from "./db/migrate";
-import { countStaff, createStaff } from "./db/repositories/userRepo";
-import { hashPassword } from "./db/security";
+import { countStaff } from "./db/repositories/userRepo";
 import { loadBarangays, syncBarangays } from "./registry/barangays";
 import { WeekCalendar } from "./registry/weekCalendar";
+import { backupDatabase, backupDue } from "./services/backup";
 
 const port = Number(process.env.PORT) || 3000;
 
@@ -27,16 +27,21 @@ try {
   fail(`Could not load the registry: ${(err as Error).message}`);
 }
 
-// The first start creates the officer account from .env. No password is kept in the code.
-if (countStaff(db) === 0) {
-  const username = (process.env.OFFICER_USERNAME ?? "").trim();
-  const password = process.env.OFFICER_PASSWORD ?? "";
-  if (username === "" || password.length < 8) {
-    fail("No officer account yet. Set OFFICER_USERNAME and OFFICER_PASSWORD (at least 8 characters) in .env, then start again.");
+if (countStaff(db) === 0) console.log("No officer account yet. Add one with: npm run officer -- add --username NAME --town TOWN");
+
+// A weekly backup to BACKUP_DIR, looked at on start and every few hours. A missing drive is reported and tried again.
+const backupDir = process.env.BACKUP_DIR;
+async function backUpIfDue(): Promise<void> {
+  if (!backupDir || !backupDue(backupDir)) return;
+  try {
+    console.log(`Backup written: ${await backupDatabase(db, backupDir)}`);
+  } catch (err) {
+    console.error(`Backup failed, will try again: ${(err as Error).message}`);
   }
-  createStaff(db, { username, displayName: (process.env.OFFICER_DISPLAY_NAME ?? "").trim() || "Health Officer", passwordHash: hashPassword(password) });
-  console.log(`Created the officer account "${username}".`);
 }
+if (!backupDir) console.log("No backups are made: BACKUP_DIR is not set in .env.");
+void backUpIfDue();
+setInterval(() => void backUpIfDue(), 6 * 3_600_000);
 
 const app = createApp({
   db,
@@ -44,6 +49,8 @@ const app = createApp({
   sessions: new SessionManager(process.env.SESSION_SECRET || undefined),
 });
 
-app.listen(port, "127.0.0.1", () => {
+// This computer only, unless HOST says otherwise (a server would put it behind HTTPS).
+const host = process.env.HOST || "127.0.0.1";
+app.listen(port, host, () => {
   console.log(`AeDispatch running on http://localhost:${port}`);
 });

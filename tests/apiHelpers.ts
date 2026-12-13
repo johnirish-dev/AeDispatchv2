@@ -12,6 +12,7 @@ import { emptyDb } from "./helpers";
 export const ANCHOR = "2026-11-19";
 export const TEST_USERNAME = "officer";
 export const TEST_PASSWORD = "test-password";
+export const TEST_TOWN = "0500503000"; // Daraga
 
 export interface ApiResponse {
   status: number;
@@ -55,7 +56,7 @@ export class Client {
 
 export async function startApi() {
   const db = emptyDb();
-  createStaff(db, { username: TEST_USERNAME, displayName: "Health Officer (test)", passwordHash: hashPassword(TEST_PASSWORD) });
+  createStaff(db, { username: TEST_USERNAME, displayName: "Health Officer (test)", passwordHash: hashPassword(TEST_PASSWORD), townPsgc: TEST_TOWN });
 
   let nowMs = new Date(`${ANCHOR}T09:00:00.000Z`).getTime();
   const clock = () => new Date(nowMs);

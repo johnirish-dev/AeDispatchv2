@@ -17,7 +17,7 @@ export function createApp(deps?: AppDeps) {
   if (deps) {
     app.use("/api/auth", authRoutes(deps.db, deps.sessions));
     // Every officer route needs the signed-in session. The routes themselves come in later stages.
-    app.use("/api/officer", requireOfficer(deps.sessions));
+    app.use("/api/officer", requireOfficer(deps.db, deps.sessions));
   }
 
   app.use("/api", notFound);

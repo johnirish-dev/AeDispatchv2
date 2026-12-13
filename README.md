@@ -28,11 +28,23 @@ Work in progress. So far: the reusable parts of the first version (priority queu
 
 Node:
 
+**Before real data arrives:** the project folder is synced by OneDrive, `data/private/` included. Real case files, the database (`DB_PATH`) and the backups (`BACKUP_DIR`) must be in folders outside OneDrive or any other synced folder. The app refuses to import REAL cases while the database or backup folder is inside OneDrive; other sync services are not detected.
+
 ```
 npm ci
-copy .env.example .env      (then fill in OFFICER_USERNAME and OFFICER_PASSWORD)
+copy .env.example .env      (then set DB_PATH and BACKUP_DIR)
+npm run officer -- add --username NAME --town Daraga     (asks for the password)
+npm run model -- install data/models/SYNTHETIC_model.json
 npm run dev
 ```
+
+- **Internet** is needed once to install, then only for the weekly weather fetch (not built yet). The office side needs Node only, no Python.
+- **Officer accounts:** one or more per town; each sees only their own town. Also `password`, `town` and `disable` (`npm run officer -- ...`).
+- **Missing rows:** by default a barangay-week without a row in a case file means 0 cases, with a warning that says how many were filled. A town can be set once to refuse such files: `npm run town -- missing-rows --town NAME --value error`.
+- **One kind of data per database:** the first case import or model install sets REAL or SYNTHETIC. REAL cases are never scored with the SYNTHETIC model.
+- **Model files:** the team retrains and delivers a file; `npm run model -- install FILE` checks it and puts it in use, `npm run model -- rollback` goes back to the one before. Risk levels change only then.
+- **Backups:** the running app copies the database to `BACKUP_DIR` once a week and keeps the last 8; `npm run backup` makes one now. **To restore:** stop the app, delete the `-wal` and `-journal` files beside the database if there are any, copy the chosen backup over the database file, and start the app.
+- **Server:** it listens on this computer only. Setting `HOST` for a server needs HTTPS in front of it.
 
 Python (3.13):
 
@@ -146,7 +158,7 @@ The first refits the model without the neighbour feature and without the weather
 npm run perf:heap
 ```
 
-The first replays the test weeks under the two tiers. Tier 1: barangays at or above a probability cut-off (or with an open cluster), against baselines given the same number of recommendations. Tier 2: team visits to clusters (3 or more cases in a purok, or in the barangay where there are no puroks, in the two latest known weeks) under a ceiling of 5, 3 or 1 a week, in model order and in case-count order. Fixed numbers of visits a week are a secondary comparison. It is an indicator only (a recommendation or visit is assumed not to change later cases), and visits are simulated: the app records none. Report: `reports/SYNTHETIC_replay.md`. The second times the Max Heap against sorting the whole list again at 54 to 42,010 barangays with made-up scores, and writes `reports/heap_performance.md`.
+The first replays the test weeks under the two tiers. Tier 1: barangays at or above a probability cut-off (or with an open cluster), against baselines given the same number of recommendations. Tier 2: team visits to clusters (3 or more cases in a purok, or in the barangay where there are no puroks, in the two latest known weeks) under a ceiling of 5, 3 or 1 a week, in model order and in case-count order. Fixed numbers of visits a week are a secondary comparison. It is an indicator only (a recommendation or visit is assumed not to change later cases), and visits are simulated here; in the app the officer records status only, with no inspection form. Report: `reports/SYNTHETIC_replay.md`. The second times the Max Heap against sorting the whole list again at 54 to 42,010 barangays with made-up scores, and writes `reports/heap_performance.md`.
 
 ```
 .venv\Scripts\python -m model.cutoffs
@@ -183,7 +195,7 @@ npm test
 ## Conventions
 
 - **Synthetic data is labelled.** Until real case data is available, the project uses synthetic data in the same format. Every synthetic or sample file and output is labelled SYNTHETIC. A chart or map that shows synthetic or sample data carries the SYNTHETIC label inside the graphic itself (for example a text label in a corner of the SVG), so a screenshot cannot be mistaken for real data.
-- **Privacy (R.A. 10173).** Maps and views show aggregated barangay counts only, never individual locations, names or house-level points. Counts below a set minimum (default 3) are shown as a risk level, not a number.
+- **Privacy (R.A. 10173).** Maps and views show aggregated barangay counts only, never individual locations, names or house-level points. The health officer's decision page and queue show exact counts (the office's own data). On the map, exports, shared notices and resident views, a count below a set minimum (default 3) is not shown as a number: it reads "fewer than 3" or only the risk level is shown.
 - **Offline.** Pages load no scripts, styles, fonts, icons, images or map tiles from other servers.
 - **Secrets** go in `.env`, never in the repository. `.env.example` lists the settings.
 

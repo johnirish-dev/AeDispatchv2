@@ -46,8 +46,164 @@ ALTER TABLE barangay ADD COLUMN town_psgc TEXT NOT NULL DEFAULT '';
 ALTER TABLE barangay ADD COLUMN town TEXT NOT NULL DEFAULT '';
 `;
 
+// Each officer belongs to one town and can be switched off.
+const OFFICER_TOWN = `
+ALTER TABLE staff_user ADD COLUMN town_psgc TEXT NOT NULL DEFAULT '';
+ALTER TABLE staff_user ADD COLUMN active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1));
+`;
+
+// Case files. Rows are never changed: a later file's rows for a barangay-week replace the earlier
+// ones in the current_* views, and the earlier ones stay on record.
+const CASES = `
+CREATE TABLE database_label (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  data_label TEXT NOT NULL CHECK (data_label IN ('REAL', 'SYNTHETIC')),
+  set_at TEXT NOT NULL
+);
+CREATE TABLE town_setting (
+  town_psgc TEXT PRIMARY KEY,
+  missing_rows TEXT NOT NULL CHECK (missing_rows IN ('zero', 'error')),
+  set_at TEXT NOT NULL
+);
+CREATE TABLE case_import (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  town_psgc TEXT NOT NULL,
+  file_name TEXT NOT NULL,
+  file_sha256 TEXT NOT NULL,
+  first_week TEXT NOT NULL,
+  last_week TEXT NOT NULL,
+  rows_in_file INTEGER NOT NULL,
+  total_cases INTEGER NOT NULL,
+  filled_zeros INTEGER NOT NULL,
+  replaced INTEGER NOT NULL,
+  zeroed INTEGER NOT NULL,
+  imported_by INTEGER NOT NULL REFERENCES staff_user(id),
+  imported_at TEXT NOT NULL
+);
+CREATE TABLE case_week (
+  import_id INTEGER NOT NULL REFERENCES case_import(id),
+  psgc TEXT NOT NULL REFERENCES barangay(psgc),
+  week TEXT NOT NULL,
+  cases INTEGER NOT NULL CHECK (cases >= 0),
+  PRIMARY KEY (psgc, week, import_id)
+);
+CREATE TABLE purok_week (
+  import_id INTEGER NOT NULL REFERENCES case_import(id),
+  psgc TEXT NOT NULL REFERENCES barangay(psgc),
+  week TEXT NOT NULL,
+  purok TEXT NOT NULL,
+  cases INTEGER NOT NULL CHECK (cases >= 0),
+  PRIMARY KEY (psgc, week, import_id, purok)
+);
+CREATE VIEW current_case_week AS
+  SELECT c.* FROM case_week c
+  WHERE c.import_id = (SELECT MAX(import_id) FROM case_week x WHERE x.psgc = c.psgc AND x.week = c.week);
+CREATE VIEW current_purok_week AS
+  SELECT p.* FROM purok_week p
+  JOIN current_case_week c ON c.psgc = p.psgc AND c.week = p.week AND c.import_id = p.import_id;
+`;
+
+// Installed model files and the scores computed from them. A past run is never changed.
+const MODELS = `
+CREATE TABLE model_version (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sha256 TEXT NOT NULL UNIQUE,
+  data_label TEXT NOT NULL CHECK (data_label IN ('REAL', 'SYNTHETIC')),
+  document TEXT NOT NULL,
+  installed_at TEXT NOT NULL
+);
+CREATE TABLE model_activation (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  model_version_id INTEGER NOT NULL REFERENCES model_version(id),
+  activated_at TEXT NOT NULL
+);
+CREATE TABLE score_run (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  town_psgc TEXT NOT NULL,
+  decision_week TEXT NOT NULL,
+  model_version_id INTEGER NOT NULL REFERENCES model_version(id),
+  last_case_week TEXT NOT NULL,
+  last_weather_week TEXT NOT NULL,
+  last_import_id INTEGER NOT NULL REFERENCES case_import(id),
+  created_at TEXT NOT NULL
+);
+CREATE TABLE score (
+  run_id INTEGER NOT NULL REFERENCES score_run(id),
+  psgc TEXT NOT NULL REFERENCES barangay(psgc),
+  probability REAL NOT NULL CHECK (probability BETWEEN 0 AND 1),
+  level INTEGER CHECK (level BETWEEN 0 AND 3),
+  tier1 INTEGER NOT NULL CHECK (tier1 IN (0, 1)),
+  cluster INTEGER NOT NULL CHECK (cluster IN (0, 1)),
+  new_this_week INTEGER NOT NULL CHECK (new_this_week IN (0, 1)),
+  features TEXT NOT NULL,
+  PRIMARY KEY (run_id, psgc)
+);
+`;
+
+// What the officer decided. A recommendation is one barangay and tier over consecutive qualifying
+// weeks, so it keeps its first decision. The follow-up status keeps its history.
+const DECISIONS = `
+CREATE TABLE recommendation (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  psgc TEXT NOT NULL REFERENCES barangay(psgc),
+  tier INTEGER NOT NULL CHECK (tier IN (1, 2)),
+  first_week TEXT NOT NULL,
+  last_week TEXT NOT NULL,
+  score_run_id INTEGER NOT NULL REFERENCES score_run(id),
+  why TEXT NOT NULL,
+  decision TEXT NOT NULL CHECK (decision IN ('confirmed', 'rejected')),
+  rejection_reason TEXT NOT NULL DEFAULT '',
+  officer_id INTEGER NOT NULL REFERENCES staff_user(id),
+  decided_at TEXT NOT NULL,
+  UNIQUE (psgc, tier, first_week),
+  CHECK (decision <> 'rejected' OR length(trim(rejection_reason)) > 0)
+);
+CREATE TABLE follow_up (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  recommendation_id INTEGER NOT NULL REFERENCES recommendation(id),
+  status TEXT NOT NULL CHECK (status IN ('not_started', 'in_progress', 'done')),
+  officer_id INTEGER NOT NULL REFERENCES staff_user(id),
+  at TEXT NOT NULL
+);
+`;
+
+// Weather days fetched after the committed files. Insert only: the first value seen is the one kept.
+const WEATHER = `
+CREATE TABLE weather_fetch (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  series TEXT NOT NULL,
+  fetched_at TEXT NOT NULL,
+  request_url TEXT NOT NULL,
+  ok INTEGER NOT NULL CHECK (ok IN (0, 1)),
+  error TEXT NOT NULL DEFAULT '',
+  sha256 TEXT NOT NULL DEFAULT '',
+  response TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE weather_day (
+  series TEXT NOT NULL,
+  date TEXT NOT NULL,
+  precip_mm REAL NOT NULL CHECK (precip_mm >= 0),
+  tmean_c REAL NOT NULL,
+  tmin_c REAL NOT NULL,
+  tmax_c REAL NOT NULL,
+  fetch_id INTEGER NOT NULL REFERENCES weather_fetch(id),
+  PRIMARY KEY (series, date)
+);
+-- also against INSERT OR REPLACE, which removes the old row without the delete trigger
+CREATE TRIGGER weather_day_no_replace BEFORE INSERT ON weather_day
+  WHEN EXISTS (SELECT 1 FROM weather_day WHERE series = NEW.series AND date = NEW.date)
+  BEGIN SELECT RAISE(ABORT, 'weather days are never replaced'); END;
+CREATE TRIGGER weather_day_no_update BEFORE UPDATE ON weather_day BEGIN SELECT RAISE(ABORT, 'weather days are never changed'); END;
+CREATE TRIGGER weather_day_no_delete BEFORE DELETE ON weather_day BEGIN SELECT RAISE(ABORT, 'weather days are never removed'); END;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { name: "001_staff", sql: STAFF },
   { name: "002_registry", sql: REGISTRY },
   { name: "003_towns", sql: TOWNS },
+  { name: "004_officer_town", sql: OFFICER_TOWN },
+  { name: "005_cases", sql: CASES },
+  { name: "006_models", sql: MODELS },
+  { name: "007_decisions", sql: DECISIONS },
+  { name: "008_weather", sql: WEATHER },
 ];

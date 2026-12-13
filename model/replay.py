@@ -595,7 +595,7 @@ def report(table: pd.DataFrame, label: str, default: int) -> str:
     w = rm.LOOKBACK_WEEKS
     out = [f"# {label} dispatch replay", "", banner, "",
            "**An indicator only.** A recommendation or visit is assumed not to change later cases, so nothing here shows cases prevented. "
-           "Visits and days until a visit are simulated; the app records neither.", "",
+           "Visits and days until a visit are simulated here; in the app the officer records status only, with no inspection form.", "",
            "## Rules, fixed before running", "",
            f"- **Tier 1:** every barangay with a model probability at or above the cut-off ({', '.join(f'{c:g}' for c in CUT_OFFS)}), or with an "
            "open Tier 2 cluster. No weekly limit. A barangay counts in every week it qualifies, since the app cannot know whether anything "

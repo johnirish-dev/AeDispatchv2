@@ -65,7 +65,7 @@ describe("officer sign-in", () => {
     other.start({ append: (_name: string, value: string) => (forged = value.split(";")[0]) } as never, "aed_officer", {
       kind: "officer",
       userId: 1,
-      user: { id: 1, username: "officer", displayName: "x", role: "officer" },
+      user: { id: 1, username: "officer", displayName: "x", role: "officer", townPsgc: "0500503000" },
     });
     expect(forged).toMatch(/^aed_officer=/);
     const stranger = api.client();

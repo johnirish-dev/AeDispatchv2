@@ -1,0 +1,147 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { openDatabase } from "../src/db/connection";
+import { runMigrations } from "../src/db/migrate";
+import { loadBarangays, syncBarangays } from "../src/registry/barangays";
+import { TownNames, loadAliases } from "../src/registry/names";
+import { loadTowns } from "../src/registry/towns";
+import { WeekCalendar } from "../src/registry/weekCalendar";
+import { addOfficer } from "../src/services/accounts";
+import { checkCases, importCases, setMissingRows } from "../src/services/caseImport";
+import { databaseLabel } from "../src/services/dataLabel";
+import { CaseFileError, readCaseFile } from "../src/services/ingestion/caseFile";
+import { insideOneDrive } from "../src/services/syncedFolder";
+import { count, emptyDb } from "./helpers";
+
+// Made-up counts for real barangay names: SYNTHETIC.
+const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "shared", "case_load.json"), "utf8"));
+const DARAGA = "0500503000";
+const barangays = loadBarangays();
+const context = { barangays, names: new TownNames(barangays, loadAliases()), calendar: WeekCalendar.load(), towns: loadTowns(), town: DARAGA, dataLabel: "SYNTHETIC" as const };
+
+describe("reading a case file (the same results as model/cases.py)", () => {
+  for (const c of fixture.cases) {
+    it(c.title, () => {
+      const read = () => readCaseFile(c.text, { ...context, missingRows: c.missing_rows });
+      const want = c.expected;
+      if (want.problems !== undefined) {
+        try {
+          read();
+          expect.unreachable();
+        } catch (err) {
+          // "a missing row is refused" lists every missing barangay-week; Python shows the first ones and the total
+          if (c.missing_rows === "error" && want.problems > 1) expect((err as CaseFileError).problems.length).toBeGreaterThan(1);
+          else expect((err as CaseFileError).problems).toHaveLength(want.problems);
+        }
+        return;
+      }
+      const got = read();
+      expect([got.firstWeek, got.lastWeek, got.rowsInFile, got.filledZeros, got.totalCases, got.weeks.length]).toEqual(
+        [want.first_week, want.last_week, want.rows_in_file, want.filled_zeros, want.total_cases, want.barangay_weeks]);
+      expect(got.weeks.filter((w) => w.cases).map((w) => [w.psgc, w.week, w.cases])).toEqual(want.nonzero);
+      expect(got.puroks.map((p) => [p.psgc, p.week, p.purok, p.cases])).toEqual(want.puroks);
+    });
+  }
+});
+
+function setup() {
+  const db = emptyDb();
+  syncBarangays(db, barangays);
+  const id = addOfficer(db, { username: "maria", town: "Daraga", password: "a long password" });
+  return { db, officer: { id, townPsgc: DARAGA } };
+}
+const file = (text: string) => ({ name: "week.csv", text });
+const header = "week,barangay,cases\n";
+const current = (db: ReturnType<typeof emptyDb>) =>
+  db.prepare("SELECT b.name, c.cases FROM current_case_week c JOIN barangay b ON b.psgc = c.psgc WHERE c.cases > 0 ORDER BY b.name").all();
+
+describe("storing a case file", () => {
+  it("keeps the replaced counts on record and shows the new ones", () => {
+    const { db, officer } = setup();
+    const first = importCases(db, officer, file(`${header}2026-W45,Alcala,2\n2026-W45,Alobo,1\n`), "SYNTHETIC");
+    expect([first.filledZeros, first.replaced, first.zeroed]).toEqual([52, 0, 0]);
+    expect(first.warnings.join()).toMatch(/52 barangay-week/);
+
+    const correction = file(`${header}2026-W45,Alcala,5\n`);
+    const check = checkCases(db, officer, correction.text, "SYNTHETIC");
+    expect([check.replaced, check.zeroed]).toEqual([2, 1]); // Alobo would drop to 0 only because it has no row
+    expect(check.warnings.join()).toMatch(/would become 0/);
+    expect(current(db)).toEqual([{ name: "Alcala", cases: 2 }, { name: "Alobo", cases: 1 }]); // checking stores nothing
+
+    importCases(db, officer, correction, "SYNTHETIC");
+    expect(current(db)).toEqual([{ name: "Alcala", cases: 5 }]);
+    expect(count(db, "case_week")).toBe(108);
+    expect(count(db, "case_import")).toBe(2);
+  });
+
+  it("shows only the purok rows of the counts in use", () => {
+    const { db, officer } = setup();
+    importCases(db, officer, file("week,barangay,purok,cases\n2026-W45,Alcala,1,2\n2026-W45,Alcala,2,1\n"), "SYNTHETIC");
+    importCases(db, officer, file("week,barangay,purok,cases\n2026-W45,Alcala,1,4\n"), "SYNTHETIC");
+    expect(db.prepare("SELECT purok, cases FROM current_purok_week").all()).toEqual([{ purok: "1", cases: 4 }]);
+  });
+
+  it("stores nothing from a bad file, or from another town's rows", () => {
+    const { db, officer } = setup();
+    expect(() => importCases(db, officer, file(`${header}2026-W45,Alcala,1\n2026-W45,Nowhere,1\n`), "SYNTHETIC")).toThrow(CaseFileError);
+    expect(() => importCases(db, officer, file("week,municipality,barangay,cases\n2026-W45,City of Legazpi,Bogtong,1\n"), "SYNTHETIC")).toThrow(/another town/);
+    expect(count(db, "case_import")).toBe(0);
+    expect(databaseLabel(db)).toBeUndefined();
+  });
+
+  it("holds one kind of data", () => {
+    const { db, officer } = setup();
+    importCases(db, officer, file(`${header}2026-W45,Alcala,1\n`), "SYNTHETIC");
+    expect(() => importCases(db, officer, file(`${header}2026-W46,Alcala,1\n`), "REAL")).toThrow(/holds SYNTHETIC/);
+  });
+
+  it("follows the town's missing-row setting, chosen once", () => {
+    const { db, officer } = setup();
+    setMissingRows(db, DARAGA, "error");
+    expect(() => importCases(db, officer, file(`${header}2026-W45,Alcala,1\n`), "SYNTHETIC")).toThrow(/refuse missing rows/);
+    expect(() => setMissingRows(db, DARAGA, "zero")).toThrow(/already set/);
+    setMissingRows(db, DARAGA, "zero", true);
+    expect(importCases(db, officer, file(`${header}2026-W45,Alcala,1\n`), "SYNTHETIC").filledZeros).toBe(53);
+  });
+});
+
+describe("real data and OneDrive", () => {
+  it("recognises a OneDrive folder", () => {
+    const none = {};
+    expect(insideOneDrive("C:/Users/x/OneDrive/Desktop/aed.db", none)).toBe(true);
+    expect(insideOneDrive("C:/Users/x/OneDrive - Some School/backups", none)).toBe(true);
+    expect(insideOneDrive(path.join(os.tmpdir(), "named-otherwise", "a.db"), { OneDrive: path.join(os.tmpdir(), "named-otherwise") })).toBe(true);
+    expect(insideOneDrive("C:/AeDispatchData/aedispatch.db", none)).toBe(false);
+    expect(insideOneDrive("C:/AeDispatchData/OneDriveNotes/a.db", none)).toBe(false);
+  });
+
+  it("refuses REAL cases while the database or the backup folder is inside it", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "aed-sync-"));
+    const synced = path.join(root, "OneDrive");
+    fs.mkdirSync(synced);
+    const before = process.env.BACKUP_DIR;
+    const tryImport = (dbFile: string, backups: string) => {
+      process.env.BACKUP_DIR = backups;
+      const db = openDatabase(dbFile);
+      try {
+        runMigrations(db);
+        syncBarangays(db, barangays);
+        const id = addOfficer(db, { username: `u${Math.random().toString(36).slice(2, 8)}`, town: "Daraga", password: "a long password" });
+        return importCases(db, { id, townPsgc: DARAGA }, file(`${header}2026-W45,Alcala,1\n`), "REAL").totalCases;
+      } finally {
+        db.close();
+      }
+    };
+    try {
+      expect(() => tryImport(path.join(synced, "a.db"), "")).toThrow(/database .* inside OneDrive: move it and set DB_PATH/);
+      expect(() => tryImport(path.join(root, "b.db"), path.join(synced, "backups"))).toThrow(/backup folder .* set BACKUP_DIR/);
+      expect(tryImport(path.join(root, "c.db"), path.join(root, "backups"))).toBe(1);
+    } finally {
+      if (before === undefined) delete process.env.BACKUP_DIR;
+      else process.env.BACKUP_DIR = before;
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
