@@ -1,0 +1,210 @@
+// Scores one town for one decision week from what the database holds, stores the run with its
+// inputs, and builds the queue from a stored run. Earlier runs are never changed.
+
+import type { Db } from "../../db/connection";
+import { AppError } from "../../errors";
+import { MaxHeap } from "../../algorithms/maxHeap";
+import { loadNeighbours } from "../../registry/adjacency";
+import { listBarangays } from "../../registry/barangays";
+import { loadTowns } from "../../registry/towns";
+import { WeekCalendar } from "../../registry/weekCalendar";
+import { activeModel, ActiveModel } from "../modelInstall";
+import { StoredWeather, loadStoredWeather, townWeather } from "../weather/daily";
+import { manilaToday } from "../weather/update";
+import { CLUSTER_MIN_CASES, clusterCount } from "./cluster";
+import { FeatureInput, WEATHER_DELAY, featuresAt, weatherFeatures } from "./features";
+import { levelOf, probability, tier1Level } from "./predict";
+
+export interface ScoreOptions {
+  /** A week label; default: the last case week plus the delay, never past the current week. */
+  week?: string;
+  now?: Date;
+  stored?: StoredWeather;
+}
+
+export type ScoreResult =
+  | { status: "scored" | "unchanged"; runId: number; week: string; casesTo: string }
+  | { status: "waiting_for_weather"; week: string; casesTo: string; weatherTo: string; needs: string; clusters: { psgc: string; count: number }[] };
+
+interface CaseData {
+  cases: Map<string, Map<number, number>>;
+  puroks: Map<string, Map<string, Map<number, number>>>;
+  importOf: Map<string, Set<number>>;
+}
+
+function loadCases(db: Db, calendar: WeekCalendar): CaseData {
+  const order = new Map(calendar.weeks.map((w, i) => [w.label, i]));
+  const data: CaseData = { cases: new Map(), puroks: new Map(), importOf: new Map() };
+  const at = <K, V>(map: Map<K, V>, key: K, make: () => V): V => map.get(key) ?? map.set(key, make()).get(key)!;
+  for (const r of db.prepare("SELECT import_id, psgc, week, cases FROM current_case_week").all() as { import_id: number; psgc: string; week: string; cases: number }[]) {
+    at(data.cases, r.psgc, () => new Map<number, number>()).set(order.get(r.week)!, r.cases);
+    at(data.importOf, r.psgc, () => new Set<number>()).add(r.import_id);
+  }
+  for (const r of db.prepare("SELECT psgc, week, purok, cases FROM current_purok_week").all() as { psgc: string; week: string; purok: string; cases: number }[]) {
+    const puroks = at(data.puroks, r.psgc, () => new Map<string, Map<number, number>>());
+    at(puroks, r.purok, () => new Map<number, number>()).set(order.get(r.week)!, r.cases);
+  }
+  return data;
+}
+
+interface Context {
+  calendar: WeekCalendar;
+  model: ActiveModel;
+  delay: number;
+  input: FeatureInput;
+  data: CaseData;
+  town: string;
+}
+
+/** Every barangay of the town at `origin`: score, level, cluster and whether it is on the list. */
+function evaluate(c: Context, origin: number) {
+  const features = featuresAt(c.input, c.town, origin);
+  return c.input.barangays
+    .filter((b) => b.townPsgc === c.town)
+    .map((b) => {
+      const count = clusterCount(c.data.cases.get(b.psgc) ?? new Map(), c.data.puroks.get(b.psgc), origin, c.delay);
+      const cluster = count >= CLUSTER_MIN_CASES;
+      const row = features.rows.get(b.psgc);
+      const p = row ? probability(c.model.model, row.features) : null;
+      const level = p === null ? null : levelOf(c.model.model, p);
+      return {
+        psgc: b.psgc, probability: p, level, cluster, count, row, reason: features.missing.get(b.psgc) ?? "",
+        onList: cluster || (level !== null && level >= tier1Level(c.model.model)),
+      };
+    });
+}
+
+/** The barangays on the list the week before: as stored if it was scored then, else worked out from the data. */
+function listedBefore(db: Db, c: Context, origin: number): Set<string> {
+  const run = db.prepare("SELECT id FROM score_run WHERE town_psgc = ? AND decision_week = ? ORDER BY id DESC LIMIT 1")
+    .get(c.town, c.calendar.weeks[origin - 1].label) as { id: number } | undefined;
+  if (!run) return new Set(evaluate(c, origin - 1).filter((r) => r.onList).map((r) => r.psgc));
+  const rows = db.prepare("SELECT psgc FROM score WHERE run_id = ? AND tier1 = 1 UNION SELECT psgc FROM score_missing WHERE run_id = ? AND cluster = 1").all(run.id, run.id);
+  return new Set((rows as { psgc: string }[]).map((r) => r.psgc));
+}
+
+export function scoreTown(db: Db, townPsgc: string, options: ScoreOptions = {}): ScoreResult {
+  const calendar = WeekCalendar.load();
+  const model = activeModel(db);
+  if (!model) throw new AppError(409, "No model is installed: npm run model -- install FILE.");
+  const delayOf = (town: string) => model.model.towns[town]?.reporting_delay_weeks;
+  const delay = delayOf(townPsgc);
+  if (delay === undefined) throw new AppError(409, "The installed model does not cover this town.");
+
+  const barangays = listBarangays(db);
+  const data = loadCases(db, calendar);
+  const own = barangays.filter((b) => b.townPsgc === townPsgc).flatMap((b) => [...(data.cases.get(b.psgc)?.keys() ?? [])]);
+  if (!own.length) throw new AppError(409, "No case file has been imported for this town.");
+  const lastCases = Math.max(...own);
+
+  const current = calendar.weeks.indexOf(calendar.weekOf(manilaToday(options.now)));
+  const origin = options.week ? calendar.weeks.indexOf(calendar.week(options.week)) : Math.min(lastCases + delay, current);
+  if (origin > current) throw new AppError(400, `${options.week} has not started yet.`);
+
+  const stored = options.stored ?? loadStoredWeather();
+  const weather = townWeather(db, stored, townPsgc, calendar);
+  const input: FeatureInput = { calendar, barangays, neighbours: loadNeighbours(), cases: data.cases, delayOf, weather };
+  const context: Context = { calendar, model, delay, input, data, town: townPsgc };
+  const week = calendar.weeks[origin].label;
+  // the last week this run can use: later weeks in the file were not known at the decision week
+  const casesTo = calendar.weeks[Math.min(lastCases, origin - delay)].label;
+
+  if (!weatherFeatures(weather, origin)) {
+    // no run is stored, so the last scores stay; clusters need no weather and are still reported
+    const complete = [...weather.rain.keys()];
+    return {
+      status: "waiting_for_weather", week, casesTo,
+      weatherTo: complete.length ? calendar.weeks[Math.max(...complete)].label : "none",
+      needs: calendar.weeks[origin - WEATHER_DELAY].label,
+      clusters: evaluate(context, origin).filter((r) => r.cluster).map((r) => ({ psgc: r.psgc, count: r.count })),
+    };
+  }
+
+  const results = evaluate(context, origin);
+  const neighbours = input.neighbours;
+  const imports = [...new Set(results.flatMap((r) => [r.psgc, ...(neighbours.get(r.psgc) ?? [])]).flatMap((p) => [...(data.importOf.get(p) ?? [])]))].sort((a, b) => a - b);
+  const lastWeather = calendar.weeks[origin - WEATHER_DELAY].label;
+
+  const previous = db.prepare("SELECT id, model_version_id, last_weather_week FROM score_run WHERE town_psgc = ? AND decision_week = ? ORDER BY id DESC LIMIT 1")
+    .get(townPsgc, week) as { id: number; model_version_id: number; last_weather_week: string } | undefined;
+  if (previous && previous.model_version_id === model.versionId && previous.last_weather_week === lastWeather) {
+    const used = (db.prepare("SELECT import_id AS id FROM score_run_import WHERE run_id = ? ORDER BY import_id").all(previous.id) as { id: number }[]).map((r) => r.id);
+    if (used.join() === imports.join()) return { status: "unchanged", runId: previous.id, week, casesTo };
+  }
+
+  const before = listedBefore(db, context, origin);
+  const runId = db.transaction(() => {
+    const id = Number(db.prepare(
+      `INSERT INTO score_run (town_psgc, decision_week, model_version_id, last_case_week, last_weather_week, last_import_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run(townPsgc, week, model.versionId, casesTo, lastWeather, imports[imports.length - 1], (options.now ?? new Date()).toISOString()).lastInsertRowid);
+    for (const i of imports) db.prepare("INSERT INTO score_run_import (run_id, import_id) VALUES (?, ?)").run(id, i);
+    const scored = db.prepare("INSERT INTO score (run_id, psgc, probability, level, tier1, cluster, new_this_week, features) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+    const unscored = db.prepare("INSERT INTO score_missing (run_id, psgc, reason, cluster, new_this_week) VALUES (?, ?, ?, ?, ?)");
+    for (const r of results) {
+      const isNew = Number(r.onList && !before.has(r.psgc));
+      if (r.probability === null) unscored.run(id, r.psgc, r.reason, Number(r.cluster), isNew);
+      else scored.run(id, r.psgc, r.probability, r.level, Number(r.onList), Number(r.cluster), isNew, JSON.stringify(r.row!.features));
+    }
+    return id;
+  })();
+  return { status: "scored", runId, week, casesTo };
+}
+
+export interface QueueRow {
+  psgc: string;
+  name: string;
+  probability: number | null;
+  level: number | null;
+  cluster: boolean;
+  newThisWeek: boolean;
+  /** Why there is no score; empty when there is one. */
+  reason: string;
+}
+
+export interface Queue {
+  runId: number;
+  week: string;
+  casesTo: string;
+  weatherTo: string;
+  /** Every scored barangay, highest first. */
+  ranked: QueueRow[];
+  /** Model at or above the cut-off, or an open cluster; not capped. */
+  tier1: QueueRow[];
+  /** Open clusters, for the health office team, in the order to visit. */
+  tier2: QueueRow[];
+  notScored: QueueRow[];
+  /** The most barangays the team can visit in a week; null if not known. A ceiling, not a target. */
+  teamVisitsPerWeekMax: number | null;
+}
+
+/** The latest week's latest run of the town, or nothing if it was never scored. */
+export function queueFor(db: Db, townPsgc: string): Queue | undefined {
+  const run = db.prepare("SELECT * FROM score_run WHERE town_psgc = ? ORDER BY decision_week DESC, id DESC LIMIT 1").get(townPsgc) as
+    | { id: number; decision_week: string; last_case_week: string; last_weather_week: string }
+    | undefined;
+  if (!run) return undefined;
+  type Stored = { psgc: string; name: string; probability: number | null; level: number | null; tier1: number; cluster: number; new_this_week: number; reason: string };
+  const rows = db.prepare(
+    `SELECT s.psgc, b.name, s.probability, s.level, s.tier1, s.cluster, s.new_this_week, '' AS reason FROM score s JOIN barangay b ON b.psgc = s.psgc WHERE s.run_id = ?
+     UNION ALL
+     SELECT m.psgc, b.name, NULL, NULL, m.cluster, m.cluster, m.new_this_week, m.reason FROM score_missing m JOIN barangay b ON b.psgc = m.psgc WHERE m.run_id = ?`,
+  ).all(run.id, run.id) as Stored[];
+
+  // Max Heap: highest probability first, equal ones by code. A cluster without a score goes to the front.
+  const heap = new MaxHeap();
+  heap.build(rows.map((r) => ({ id: r.psgc, score: r.probability ?? (r.cluster ? 2 : -1) })));
+  const by = new Map(rows.map((r) => [r.psgc, r]));
+  const ordered = heap.topK(heap.size).map((e) => by.get(String(e.id))!);
+  const row = (r: Stored): QueueRow => ({
+    psgc: r.psgc, name: r.name, probability: r.probability, level: r.level, cluster: r.cluster === 1, newThisWeek: r.new_this_week === 1, reason: r.reason,
+  });
+  return {
+    runId: run.id, week: run.decision_week, casesTo: run.last_case_week, weatherTo: run.last_weather_week,
+    ranked: ordered.filter((r) => r.probability !== null).map(row),
+    tier1: ordered.filter((r) => r.tier1 === 1).map(row),
+    tier2: ordered.filter((r) => r.cluster === 1).map(row),
+    notScored: ordered.filter((r) => r.probability === null).map(row),
+    teamVisitsPerWeekMax: loadTowns().find((t) => t.psgc === townPsgc)?.teamVisitsPerWeekMax ?? null,
+  };
+}

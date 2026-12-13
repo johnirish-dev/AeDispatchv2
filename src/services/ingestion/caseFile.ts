@@ -37,6 +37,8 @@ export interface CaseFileContext {
   town: string;
   dataLabel: DataLabel;
   missingRows: MissingRows;
+  /** Leave out other towns' rows instead of refusing them (the SYNTHETIC file holds several towns). */
+  skipOtherTowns?: boolean;
 }
 
 export interface LoadedCases {
@@ -51,6 +53,7 @@ export interface LoadedCases {
   filled: Set<string>;
   filledZeros: number;
   totalCases: number;
+  otherTownRows: number;
 }
 
 export function readCaseFile(text: string, context: CaseFileContext): LoadedCases {
@@ -69,6 +72,7 @@ export function readCaseFile(text: string, context: CaseFileContext): LoadedCase
   const townName = context.towns.find((t) => t.psgc === town)?.name ?? town;
   const order = new Map(calendar.weeks.map((w, i) => [w.label, i]));
   const problems: string[] = [];
+  let otherTownRows = 0;
   const rows: { psgc: string; week: string; purok: string; cases: number }[] = [];
   records.forEach((cells, i) => {
     if (cells.every((c) => c.trim() === "")) return;
@@ -85,6 +89,10 @@ export function readCaseFile(text: string, context: CaseFileContext): LoadedCase
         problems.push(`line ${line}: ${(err as Error).message}`);
         rowTown = undefined;
       }
+      if (rowTown !== undefined && rowTown !== town && context.skipOtherTowns) {
+        otherTownRows++;
+        return;
+      }
       if (rowTown !== undefined && rowTown !== town) {
         problems.push(`line ${line}: the row is for another town; this import is for ${townName}`);
         rowTown = undefined;
@@ -100,7 +108,7 @@ export function readCaseFile(text: string, context: CaseFileContext): LoadedCase
     if (problems.length === before && psgc !== undefined) rows.push({ psgc, week, purok: cell("purok").trim().replace(/\s+/g, " "), cases: Number(cases) });
   });
 
-  if (rows.length === 0 && problems.length === 0) problems.push("the file has no rows");
+  if (rows.length === 0 && problems.length === 0) problems.push(otherTownRows ? `the file has no rows for ${townName}` : "the file has no rows");
   const seen = new Set<string>();
   const kinds = new Map<string, Set<boolean>>();
   for (const r of rows) {
@@ -138,5 +146,6 @@ export function readCaseFile(text: string, context: CaseFileContext): LoadedCase
     filled: new Set(missing.map((m) => `${m.psgc}|${m.week}`)),
     filledZeros: missing.length,
     totalCases: rows.reduce((sum, r) => sum + r.cases, 0),
+    otherTownRows,
   };
 }

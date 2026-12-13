@@ -1,7 +1,12 @@
+from types import SimpleNamespace
+
 import numpy as np
+import pandas as pd
 import pytest
 
-from model.replay import (cluster_rule, covered, episodes, flags_before, gaps, onset_hits, queue, same_number, sequential,
+from model import paths
+from model.week_calendar import WeekCalendar
+from model.replay import (case_panel, cluster_rule, covered, episodes, flags_before, gaps, onset_hits, queue, same_number, sequential,
                           team_queue)
 
 
@@ -79,6 +84,20 @@ def test_the_cluster_rule_uses_the_two_latest_known_weeks_and_puroks_where_there
     # three cases split over two puroks do not make a cluster
     puroks = {0: {"1": np.array([0, 0, 2, 0, 0, 0.0]), "2": np.array([0, 0, 1, 0, 0, 0.0])}}
     assert not cluster_rule(cases, puroks, delay=0)[1][:, 0].any()
+
+
+def test_a_week_with_only_a_total_counts_as_that_total_in_each_purok():
+    calendar = WeekCalendar.load(paths.WEEK_CALENDAR)
+    start = calendar.index("2026-W01")
+    code = "0500503001"
+    weeks = [calendar.weeks[start + i].label for i in range(4)]
+    barangay_weeks = pd.DataFrame({"psgc": code, "week_label": weeks, "cases": [2, 2, 0, 3]})
+    purok_weeks = pd.DataFrame(  # week 0 split over two puroks, week 1 a total only
+        {"psgc": code, "week_label": [weeks[0], weeks[0]], "purok": ["1", "2"], "cases": [1, 1]})
+    data = SimpleNamespace(barangay_weeks=barangay_weeks, purok_weeks=purok_weeks)
+    panel = case_panel(data, calendar, [code], delay=0)
+    assert panel["count"][start : start + 4, 0].tolist() == [1, 3, 2, 3]  # 1 + the total of 2; then totals alone
+    assert panel["active"][start : start + 4, 0].tolist() == [False, True, False, True]
 
 
 def test_episodes_are_unbroken_runs():

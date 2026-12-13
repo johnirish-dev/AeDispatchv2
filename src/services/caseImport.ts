@@ -11,7 +11,8 @@ import { WeekCalendar } from "../registry/weekCalendar";
 import { LoadedCases, MissingRows, readCaseFile } from "./ingestion/caseFile";
 import type { DataLabel } from "./ingestion/caseFile";
 import { databaseLabel, setDatabaseLabel } from "./dataLabel";
-import { insideOneDrive } from "./syncedFolder";
+import { detectDelimiter, parseDelimited } from "./ingestion/csv";
+import { refuseSyncedFolders } from "./syncedFolder";
 
 export interface Officer {
   id: number;
@@ -29,6 +30,8 @@ export interface CaseCheck {
   replaced: number;
   /** Of those, how many go from some cases to 0 only because the file has no row for them. */
   zeroed: number;
+  /** Rows of other towns left out of a SYNTHETIC file. */
+  otherTownRows: number;
   warnings: string[];
 }
 
@@ -48,18 +51,6 @@ export function setMissingRows(db: Db, townPsgc: string, value: MissingRows, cha
   ).run(townPsgc, value, new Date().toISOString());
 }
 
-/** REAL cases are refused while the database or the backups would be synced to OneDrive. */
-function refuseSyncedFolders(db: Db): void {
-  const places = [
-    ["database", "DB_PATH", db.memory ? "" : db.name],
-    ["backup folder", "BACKUP_DIR", process.env.BACKUP_DIR ?? ""],
-  ].filter(([, , place]) => place !== "" && insideOneDrive(place));
-  if (places.length) {
-    const list = places.map(([what, setting, place]) => `the ${what} (${place}) is inside OneDrive: move it and set ${setting} in .env`);
-    throw new AppError(409, `Real data cannot be imported: ${list.join("; ")}.`);
-  }
-}
-
 interface Planned {
   loaded: LoadedCases;
   label: DataLabel;
@@ -69,7 +60,7 @@ interface Planned {
 function plan(db: Db, officer: Officer, text: string, label: DataLabel): Planned {
   const towns = loadTowns();
   if (!towns.some((t) => t.psgc === officer.townPsgc)) throw new AppError(403, "This account has no town.");
-  if (label === "REAL") refuseSyncedFolders(db);
+  if (label === "REAL") refuseSyncedFolders(db, "Real data cannot be imported");
   const held = databaseLabel(db);
   if (held && held !== label) throw new AppError(409, `This database holds ${held} data. ${label} data needs its own database.`);
   const barangays = listBarangays(db);
@@ -77,6 +68,7 @@ function plan(db: Db, officer: Officer, text: string, label: DataLabel): Planned
   const loaded = readCaseFile(text, {
     barangays, names, calendar: WeekCalendar.load(), towns, town: officer.townPsgc, dataLabel: label,
     missingRows: missingRowsOf(db, officer.townPsgc),
+    skipOtherTowns: label === "SYNTHETIC",
   });
 
   const current = db.prepare("SELECT cases FROM current_case_week WHERE psgc = ? AND week = ?");
@@ -91,8 +83,20 @@ function plan(db: Db, officer: Officer, text: string, label: DataLabel): Planned
   const warnings = [];
   if (loaded.filledZeros) warnings.push(`${loaded.filledZeros} barangay-week(s) had no row and are taken as 0 cases.`);
   if (zeroed) warnings.push(`${zeroed} stored count(s) would become 0 because the file has no row for them. Send the whole week, not only the corrected barangays.`);
-  const { firstWeek, lastWeek, rowsInFile, totalCases, filledZeros } = loaded;
-  return { loaded, label, check: { firstWeek, lastWeek, rowsInFile, totalCases, filledZeros, replaced, zeroed, warnings } };
+  const { firstWeek, lastWeek, rowsInFile, totalCases, filledZeros, otherTownRows } = loaded;
+  return { loaded, label, check: { firstWeek, lastWeek, rowsInFile, totalCases, filledZeros, replaced, zeroed, otherTownRows, warnings } };
+}
+
+/** REAL or SYNTHETIC, from the file's data_label column or as given; never assumed. */
+export function fileLabel(text: string, given?: string): DataLabel {
+  const body = text.replace(/^\uFEFF/, "");
+  const [header = [], ...records] = parseDelimited(body, detectDelimiter(body));
+  const column = header.map((h) => h.trim()).indexOf("data_label");
+  const inFile = column < 0 ? undefined : records.find((r) => r.some((cell) => cell.trim() !== ""))?.[column]?.trim();
+  const label = inFile || given;
+  if (label !== "REAL" && label !== "SYNTHETIC") throw new AppError(400, "Say what the file holds: --label REAL or --label SYNTHETIC (or a data_label column).");
+  if (given && given !== label) throw new AppError(400, `The file says ${label}, not ${given}.`);
+  return label;
 }
 
 export function checkCases(db: Db, officer: Officer, text: string, label: DataLabel): CaseCheck {

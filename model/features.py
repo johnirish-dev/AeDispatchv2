@@ -192,8 +192,14 @@ def build_dataset(
     weather: dict[str, pd.DataFrame],
     calendar: WeekCalendar,
     settings: Settings = Settings(),
+    score_origin: int | None = None,
 ) -> Dataset:
-    """`weather` maps a town code to its weekly table (model.weather.weekly_weather)."""
+    """`weather` maps a town code to its weekly table (model.weather.weekly_weather).
+
+    `score_origin` (a calendar position) asks for the rows of that one decision week, which may be past
+    the last case week: what the app scores. A barangay has a row if its counts reach that week once the
+    reporting delay is added, and a neighbour counts if its data reaches the barangay's latest known week.
+    The rows have no label. Without it the rows are the training rows, unchanged."""
     panel = _panel(data, calendar)
     info = {b.psgc: b for b in registry}
     town_of_column = [info[c].town_psgc for c in panel.codes]
@@ -213,20 +219,26 @@ def build_dataset(
     indicator = [f"{TOWN_PREFIX}{t}" for t in towns[1:]] if settings.town_indicator else []
     records = []
     dropped = {t: 0 for t in towns}
-    for origin in range(int(panel.first.min()), int(panel.last.max()) + 1):
+    origins = range(int(panel.first.min()), int(panel.last.max()) + 1) if score_origin is None else [score_origin]
+    reach = panel.available[panel.last, np.arange(len(panel.codes))]  # the last decision week each barangay's data serves
+    for origin in origins:
         latest = _latest_known(panel, origin)
         recent = np.array([_window(panel, b, int(latest[b]), k, origin) if latest[b] >= 0 else math.nan for b in range(len(panel.codes))])
         weather_now = {t: _weather_features(arrays[t], origin, k) for t in towns}
         sin, cos = _season(calendar, origin)
         label_week = calendar.weeks[origin].label
         for b, code in enumerate(panel.codes):
-            if not panel.first[b] <= origin <= panel.last[b]:
+            if not panel.first[b] <= origin <= (panel.last[b] if score_origin is None else reach[b]):
                 continue
             town = town_of_column[b]
             end = int(latest[b])
             own = recent[b]
             before = _window(panel, b, end - k, k, origin) if end >= 0 else math.nan
-            with_data = [n for n in neighbours[b] if not math.isnan(recent[n]) and panel.first[n] <= origin <= panel.last[n]]
+            with_data = [
+                n for n in neighbours[b]
+                if not math.isnan(recent[n]) and panel.first[n] <= origin
+                and (origin <= panel.last[n] if score_origin is None else panel.last[n] >= end)
+            ]
             people = population[with_data].sum()
             rain_near, rain_far, temp_near, temp_far = weather_now[town]
             values = {

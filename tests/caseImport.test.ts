@@ -9,7 +9,8 @@ import { TownNames, loadAliases } from "../src/registry/names";
 import { loadTowns } from "../src/registry/towns";
 import { WeekCalendar } from "../src/registry/weekCalendar";
 import { addOfficer } from "../src/services/accounts";
-import { checkCases, importCases, setMissingRows } from "../src/services/caseImport";
+import { installModel } from "../src/services/modelInstall";
+import { checkCases, fileLabel, importCases, setMissingRows } from "../src/services/caseImport";
 import { databaseLabel } from "../src/services/dataLabel";
 import { CaseFileError, readCaseFile } from "../src/services/ingestion/caseFile";
 import { insideOneDrive } from "../src/services/syncedFolder";
@@ -86,7 +87,7 @@ describe("storing a case file", () => {
   it("stores nothing from a bad file, or from another town's rows", () => {
     const { db, officer } = setup();
     expect(() => importCases(db, officer, file(`${header}2026-W45,Alcala,1\n2026-W45,Nowhere,1\n`), "SYNTHETIC")).toThrow(CaseFileError);
-    expect(() => importCases(db, officer, file("week,municipality,barangay,cases\n2026-W45,City of Legazpi,Bogtong,1\n"), "SYNTHETIC")).toThrow(/another town/);
+    expect(() => importCases(db, officer, file("week,municipality,barangay,cases\n2026-W45,City of Legazpi,Bogtong,1\n"), "SYNTHETIC")).toThrow(/no rows for Daraga/);
     expect(count(db, "case_import")).toBe(0);
     expect(databaseLabel(db)).toBeUndefined();
   });
@@ -142,6 +143,38 @@ describe("real data and OneDrive", () => {
       if (before === undefined) delete process.env.BACKUP_DIR;
       else process.env.BACKUP_DIR = before;
       fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the label and the other towns of a file", () => {
+  it("takes the label from the file or as given, never assumed", () => {
+    expect(fileLabel("week,barangay,cases,data_label\n2026-W45,Alcala,1,SYNTHETIC\n")).toBe("SYNTHETIC");
+    expect(fileLabel("week,barangay,cases\n", "REAL")).toBe("REAL");
+    expect(() => fileLabel("week,barangay,cases\n2026-W45,Alcala,1\n")).toThrow(/--label/);
+    expect(() => fileLabel("week,barangay,cases,data_label\n2026-W45,Alcala,1,SYNTHETIC\n", "REAL")).toThrow(/says SYNTHETIC/);
+  });
+
+  it("takes only the officer's town from a SYNTHETIC file, and refuses other towns in a REAL one", () => {
+    const { db, officer } = setup();
+    const both = "week,municipality,barangay,cases\n2026-W45,Daraga,Alcala,1\n2026-W45,City of Legazpi,Bogtong,2\n";
+    const got = importCases(db, officer, file(both), "SYNTHETIC");
+    expect([got.totalCases, got.otherTownRows]).toEqual([1, 1]);
+    const real = setup();
+    expect(() => checkCases(real.db, real.officer, both, "REAL")).toThrow(/another town/);
+  });
+
+  it("does not install a REAL model while the backups would be in OneDrive", () => {
+    const model = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "data", "models", "SYNTHETIC_model.json"), "utf8"));
+    const before = process.env.BACKUP_DIR;
+    process.env.BACKUP_DIR = path.join(os.tmpdir(), "OneDrive", "backups");
+    try {
+      const real = JSON.stringify({ ...model, data_label: "REAL" });
+      expect(() => installModel(emptyDb(), real)).toThrow(/REAL model cannot be installed: the backup folder/);
+      expect(installModel(emptyDb(), JSON.stringify(model)).model.data_label).toBe("SYNTHETIC");
+    } finally {
+      if (before === undefined) delete process.env.BACKUP_DIR;
+      else process.env.BACKUP_DIR = before;
     }
   });
 });

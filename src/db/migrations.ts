@@ -197,6 +197,24 @@ CREATE TRIGGER weather_day_no_update BEFORE UPDATE ON weather_day BEGIN SELECT R
 CREATE TRIGGER weather_day_no_delete BEFORE DELETE ON weather_day BEGIN SELECT RAISE(ABORT, 'weather days are never removed'); END;
 `;
 
+// Every case import a run used (another town's counts feed the neighbour feature), and the
+// barangays a run could not score, which may still have an open cluster.
+const RUN_INPUTS = `
+CREATE TABLE score_run_import (
+  run_id INTEGER NOT NULL REFERENCES score_run(id),
+  import_id INTEGER NOT NULL REFERENCES case_import(id),
+  PRIMARY KEY (run_id, import_id)
+);
+CREATE TABLE score_missing (
+  run_id INTEGER NOT NULL REFERENCES score_run(id),
+  psgc TEXT NOT NULL REFERENCES barangay(psgc),
+  reason TEXT NOT NULL,
+  cluster INTEGER NOT NULL CHECK (cluster IN (0, 1)),
+  new_this_week INTEGER NOT NULL CHECK (new_this_week IN (0, 1)),
+  PRIMARY KEY (run_id, psgc)
+);
+`;
+
 export const MIGRATIONS: Migration[] = [
   { name: "001_staff", sql: STAFF },
   { name: "002_registry", sql: REGISTRY },
@@ -206,4 +224,5 @@ export const MIGRATIONS: Migration[] = [
   { name: "006_models", sql: MODELS },
   { name: "007_decisions", sql: DECISIONS },
   { name: "008_weather", sql: WEATHER },
+  { name: "009_run_inputs", sql: RUN_INPUTS },
 ];

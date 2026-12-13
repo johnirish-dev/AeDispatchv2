@@ -7,6 +7,7 @@ import { countStaff } from "./db/repositories/userRepo";
 import { loadBarangays, syncBarangays } from "./registry/barangays";
 import { WeekCalendar } from "./registry/weekCalendar";
 import { backupDatabase, backupDue } from "./services/backup";
+import { refresh } from "./services/refresh";
 
 const port = Number(process.env.PORT) || 3000;
 
@@ -42,6 +43,11 @@ async function backUpIfDue(): Promise<void> {
 if (!backupDir) console.log("No backups are made: BACKUP_DIR is not set in .env.");
 void backUpIfDue();
 setInterval(() => void backUpIfDue(), 6 * 3_600_000);
+
+// Weather (only with WEATHER_FETCH=on) and scores, on start and every few hours.
+const refreshNow = () => refresh(db, (l) => console.log(l)).catch((err) => console.error(`Refresh failed: ${(err as Error).message}`));
+void refreshNow();
+setInterval(() => void refreshNow(), 6 * 3_600_000);
 
 const app = createApp({
   db,

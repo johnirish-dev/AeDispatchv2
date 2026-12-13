@@ -8,7 +8,8 @@ Here: model probability at or above a cut-off, or an open Tier 2 cluster. Each b
 the same number of recommendations in the same town and week.
 
 TIER 2. The health office team visits confirmed clusters only: 3 or more cases in one purok in
-the two latest known weeks (the whole barangay where there are no puroks). It can make at most so
+the two latest known weeks (the whole barangay where there are no puroks; a week with only a barangay
+total counts as that total in each purok). It can make at most so
 many visits a week, a ceiling and not a target. The model only orders the waiting clusters.
 
 SECONDARY. Fixed numbers of visits a week for every barangay, as if the team made routine rounds.
@@ -237,13 +238,23 @@ def case_panel(data, calendar, codes: list[str], delay: int) -> dict:
         if row.psgc in column:
             series = puroks.setdefault(column[row.psgc], {}).setdefault(row.purok, np.zeros(size))
             series[calendar.index(row.week_label)] += row.cases
+    # a week that has only a barangay total counts as that total for every purok of the barangay
+    listed: dict[int, set[int]] = {}
+    for row in data.purok_weeks.itertuples(index=False):
+        if row.psgc in column:
+            listed.setdefault(column[row.psgc], set()).add(calendar.index(row.week_label))
+    for barangay, by_purok in puroks.items():
+        total_only = [w for w in range(size) if w not in listed[barangay]]
+        for series in by_purok.values():
+            series[total_only] = cases[total_only, barangay]
     count, active = cluster_rule(cases, puroks, delay)
     return {"codes": codes, "cases": cases, "count": count, "active": active}
 
 
 def cluster_rule(cases: np.ndarray, puroks: dict[int, dict[str, np.ndarray]], delay: int) -> tuple[np.ndarray, np.ndarray]:
     """At the end of week t the latest known week is t - delay. The count is the cases of the
-    `TIER2_WEEKS` weeks ending there: the largest purok's where there are puroks, else the barangay's."""
+    `TIER2_WEEKS` weeks ending there: the largest purok's where there are puroks, else the barangay's.
+    (`case_panel` gives every purok the barangay total in a week that has no purok rows.)"""
     def window(series: np.ndarray) -> np.ndarray:
         total = np.concatenate([np.zeros((TIER2_WEEKS, *series.shape[1:])), np.cumsum(series, axis=0)])
         return total[TIER2_WEEKS:] - total[:-TIER2_WEEKS]
@@ -604,7 +615,7 @@ def report(table: pd.DataFrame, label: str, default: int) -> str:
            f"ties random over {rm.TIE_DRAWS} seeded draws; random itself exact.",
            f"- **Onsets** as in the main report; *before* = recommended in one of the {w} weeks before (also {', '.join(map(str, rm.LOOKBACK_ALSO))}).",
            f"- **Tier 2 cluster:** {TIER2_MIN_CASES} or more cases in one purok in the {TIER2_WEEKS} latest known weeks, in the whole barangay "
-           "where there are no puroks. It lasts while the rule holds and gets one visit; if the rule stops first it is never visited.",
+           "where there are no puroks, and a week that has only a barangay total counts as that total in each purok. It lasts while the rule holds and gets one visit; if the rule stops first it is never visited.",
            f"- **Team:** at most {', '.join(map(str, CEILINGS))} visits a week in each town, a ceiling and not a target. One a working day from "
            "Monday after the weekly decision, so days until a visit are rough. Daraga's ceiling of 5 is PROVISIONAL; for Legazpi it is "
            "assumed, not confirmed.",

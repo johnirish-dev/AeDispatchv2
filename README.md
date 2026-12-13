@@ -38,8 +38,11 @@ npm run model -- install data/models/SYNTHETIC_model.json
 npm run dev
 ```
 
-- **Internet** is needed once to install, then only for the weekly weather fetch (not built yet). The office side needs Node only, no Python.
+- **Internet** is needed once to install, then only for the weekly weather fetch (off until `WEATHER_FETCH=on`). The office side needs Node only, no Python.
 - **Officer accounts:** one or more per town; each sees only their own town. Also `password`, `town` and `disable` (`npm run officer -- ...`).
+- **Cases:** `npm run cases -- import FILE --username NAME` stores a weekly file for that officer's town (`check` shows what it would do). The SYNTHETIC file holds several towns; only the officer's rows are taken, so run it once per town.
+- **Scores:** `npm run score -- --town NAME` scores the last case week plus the reporting delay, never past the current week, and prints the Tier 1 list, the open clusters and the highest ten. Scoring needs the weather of the 8 weeks before that week; without it nothing new is stored and the last scores stay. The app also scores on start and every few hours.
+- **Weather:** `npm run weather -- status | urls | fetch`. With `WEATHER_FETCH=on` the app fetches the days after the last stored one when a finished week is missing, trying at most once a day. Stored days are never changed.
 - **Missing rows:** by default a barangay-week without a row in a case file means 0 cases, with a warning that says how many were filled. A town can be set once to refuse such files: `npm run town -- missing-rows --town NAME --value error`.
 - **One kind of data per database:** the first case import or model install sets REAL or SYNTHETIC. REAL cases are never scored with the SYNTHETIC model.
 - **Model files:** the team retrains and delivers a file; `npm run model -- install FILE` checks it and puts it in use, `npm run model -- rollback` goes back to the one before. Risk levels change only then.
@@ -158,7 +161,7 @@ The first refits the model without the neighbour feature and without the weather
 npm run perf:heap
 ```
 
-The first replays the test weeks under the two tiers. Tier 1: barangays at or above a probability cut-off (or with an open cluster), against baselines given the same number of recommendations. Tier 2: team visits to clusters (3 or more cases in a purok, or in the barangay where there are no puroks, in the two latest known weeks) under a ceiling of 5, 3 or 1 a week, in model order and in case-count order. Fixed numbers of visits a week are a secondary comparison. It is an indicator only (a recommendation or visit is assumed not to change later cases), and visits are simulated here; in the app the officer records status only, with no inspection form. Report: `reports/SYNTHETIC_replay.md`. The second times the Max Heap against sorting the whole list again at 54 to 42,010 barangays with made-up scores, and writes `reports/heap_performance.md`.
+The first replays the test weeks under the two tiers. Tier 1: barangays at or above a probability cut-off (or with an open cluster), against baselines given the same number of recommendations. Tier 2: team visits to clusters (3 or more cases in a purok, or in the barangay where there are no puroks, in the two latest known weeks; a week with only a barangay total counts as that total in each purok) under a ceiling of 5, 3 or 1 a week, in model order and in case-count order. Fixed numbers of visits a week are a secondary comparison. It is an indicator only (a recommendation or visit is assumed not to change later cases), and visits are simulated here; in the app the officer records status only, with no inspection form. Report: `reports/SYNTHETIC_replay.md`. The second times the Max Heap against sorting the whole list again at 54 to 42,010 barangays with made-up scores, and writes `reports/heap_performance.md`.
 
 ```
 .venv\Scripts\python -m model.cutoffs
@@ -168,7 +171,7 @@ Sets the three boundaries between the risk levels Low, Moderate, Elevated and Hi
 
 ## Weather
 
-Daily weather was downloaded **once**, on 2026-12-02 (three series, at Daraga points), from the Open-Meteo historical API and is stored in `data/weather/`. Evaluation and the app read only these stored files and never call an outside service; only `model/download_weather.py` uses the network, and the tests enforce it.
+Daily weather was downloaded **once**, on 2026-12-02 (three series, at Daraga points), from the Open-Meteo historical API and is stored in `data/weather/`. Evaluation reads only these stored files and never calls an outside service; in `model/` only `download_weather.py` uses the network, and the tests enforce it. The app reads the same files and keeps later days in its database: its weekly update (`src/services/weather/update.ts`, off unless `WEATHER_FETCH=on`) asks for the same cells, model and variables, and sends only coordinates, dates and variable names.
 
 - **One weather model for the whole series:** ERA5 (`era5`), about 25 km resolution. It is a single consistent reanalysis from 1940 to the present; Open-Meteo's default "best match" combines several models and does not say when the mix changes. Daily values are in the **Asia/Manila** time zone, so days follow the local calendar.
 - **Variables:** precipitation sum, and mean, minimum and maximum temperature at 2 m.

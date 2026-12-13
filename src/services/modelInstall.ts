@@ -9,6 +9,7 @@ import { AppError } from "../errors";
 import { BARANGAYS_FILE, REGISTRY_DIR, TOWNS_FILE } from "../registry/files";
 import { loadTowns } from "../registry/towns";
 import { setDatabaseLabel } from "./dataLabel";
+import { refuseSyncedFolders } from "./syncedFolder";
 
 export const MODEL_FORMAT = 1;
 
@@ -33,7 +34,7 @@ export interface ModelFile {
   scale: number[];
   coefficients: number[];
   intercept: number;
-  cut_offs: { status: string; moderate: number; elevated: number; high: number } | null;
+  cut_offs: { status: string; moderate: number; elevated: number; high: number; tier1_from?: string } | null;
   towns: Record<string, { name: string; reporting_delay_weeks: number }>;
   inputs_sha256: Record<string, string>;
 }
@@ -58,6 +59,7 @@ export function modelProblems(model: ModelFile): string[] {
   else if (cuts !== null && !(finite(cuts.moderate) && finite(cuts.elevated) && finite(cuts.high) && cuts.moderate <= cuts.elevated && cuts.elevated <= cuts.high)) {
     problems.push("cut_offs must give moderate, elevated and high in order");
   }
+  if (cuts?.tier1_from !== undefined && !["moderate", "elevated", "high"].includes(cuts.tier1_from)) problems.push("tier1_from must be moderate, elevated or high");
   const towns = model.towns ?? {};
   for (const town of loadTowns()) {
     const delay = towns[town.psgc]?.reporting_delay_weeks;
@@ -99,6 +101,7 @@ export function installModel(db: Db, text: string): ActiveModel {
   }
   const problems = modelProblems(model);
   if (problems.length) throw new AppError(400, `The model was not installed: ${problems.join("; ")}.`);
+  if (model.data_label === "REAL") refuseSyncedFolders(db, "A REAL model cannot be installed");
   const hash = sha256(text);
   return db.transaction(() => {
     setDatabaseLabel(db, model.data_label);
