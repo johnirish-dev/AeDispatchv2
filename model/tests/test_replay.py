@@ -77,8 +77,8 @@ def test_the_cluster_rule_uses_the_two_latest_known_weeks_and_puroks_where_there
     cases = np.zeros((6, 2))
     cases[2] = [3, 2]
     cases[3] = [0, 1]
-    count, active, possible, _ = cluster_rule(cases, {}, delay=1)
-    assert not possible.any()
+    count, active, possible, _, by_total = cluster_rule(cases, {}, delay=1)
+    assert not possible.any() and (by_total == active).all()  # never any puroks: confirmed on the total
     assert count[:, 1].tolist() == [0, 0, 0, 2, 3, 1]  # the weeks ending one week back
     assert active[:, 0].tolist() == [False, False, False, True, True, False]
     assert active[:, 1].tolist() == [False, False, False, False, True, False]
@@ -99,10 +99,17 @@ def test_cases_without_a_purok_make_a_cluster_possible_never_confirmed():
     data = SimpleNamespace(barangay_weeks=barangay_weeks, purok_weeks=purok_weeks)
     panel = case_panel(data, calendar, [code], delay=0)
     at = slice(start, start + 8)
-    assert panel["count"][at, 0].tolist() == [1, 1, 2, 3, 3, 3, 1, 1]  # recorded puroks, or totals where there are none
-    assert panel["active"][at, 0].tolist() == [False, False, False, True, True, True, False, False]
-    # week 1: 1 recorded in a purok plus 2 without one could be 3. Week 7: 1 + 1 could not.
-    assert panel["possible"][at, 0].tolist() == [False, True, False, False, False, False, False, False]
+    # puroks reported since week 0, so a total is never counted for one: weeks 2 and 3 have none recorded
+    assert panel["count"][at, 0].tolist() == [1, 1, 0, 0, 3, 3, 1, 1]
+    assert panel["active"][at, 0].tolist() == [False, False, False, False, True, True, False, False]
+    assert not panel["by_total"].any()
+    # week 1: 1 recorded plus 2 without a purok could be 3. Week 3: totals only, 3 cases. Week 7: 1 + 1 could not.
+    assert panel["possible"][at, 0].tolist() == [False, True, False, True, False, False, False, False]
+    # before any purok was reported, the same totals are a confirmed cluster, marked as based on the total
+    later = SimpleNamespace(barangay_weeks=barangay_weeks, purok_weeks=purok_weeks[purok_weeks["week_label"] == weeks[0]].assign(week_label=weeks[6]))
+    panel = case_panel(later, calendar, [code], delay=0)
+    assert panel["active"][start + 1 : start + 5, 0].tolist() == [True, False, True, True]
+    assert panel["by_total"][start + 1 : start + 5, 0].tolist() == [True, False, True, True]
     assert panel["total"][start + 1, 0] == 4
 
 

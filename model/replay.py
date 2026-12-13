@@ -8,8 +8,8 @@ Here: model probability at or above a cut-off, or an open Tier 2 cluster. Each b
 the same number of recommendations in the same town and week.
 
 TIER 2. The health office team visits confirmed clusters only: 3 or more cases in one purok in
-the two latest known weeks (the whole barangay where there are no puroks). Cases of a week with only a
-barangay total are never added to a purok; they can make a cluster possible, not confirmed. It can make at most so
+the two latest known weeks (the whole barangay where it has never reported puroks). Cases of a week with
+only a barangay total are never added to a purok; they can make a cluster possible, not confirmed. It can make at most so
 many visits a week, a ceiling and not a target. The model only orders the waiting clusters.
 
 SECONDARY. Fixed numbers of visits a week for every barangay, as if the team made routine rounds.
@@ -240,33 +240,36 @@ def case_panel(data, calendar, codes: list[str], delay: int) -> dict:
             series = puroks.setdefault(column[row.psgc], {}).setdefault(row.purok, np.zeros(size))
             series[calendar.index(row.week_label)] += row.cases
             recorded.setdefault(column[row.psgc], np.zeros(size, dtype=bool))[calendar.index(row.week_label)] = True
-    count, active, possible, total = cluster_rule(cases, puroks, delay, recorded)
-    return {"codes": codes, "cases": cases, "count": count, "active": active, "possible": possible, "total": total}
+    count, active, possible, total, by_total = cluster_rule(cases, puroks, delay, recorded)
+    return {"codes": codes, "cases": cases, "count": count, "active": active, "possible": possible, "total": total, "by_total": by_total}
 
 
 def cluster_rule(cases: np.ndarray, puroks: dict[int, dict[str, np.ndarray]], delay: int,
-                 recorded: dict[int, np.ndarray] | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """(count, confirmed, possible, barangay total) at the end of week t, over the `TIER2_WEEKS` weeks
-    ending at t - delay.
+                 recorded: dict[int, np.ndarray] | None = None) -> tuple[np.ndarray, ...]:
+    """(count, confirmed, possible, barangay total, confirmed on the total) at the end of week t, over the
+    `TIER2_WEEKS` weeks ending at t - delay.
 
-    The count is the largest purok's recorded cases, or the barangay total where none of those weeks has
-    puroks; a cluster is confirmed when it reaches `TIER2_MIN_CASES`. Cases of a week that has only a
-    barangay total are never added to a purok. Where such a week sits beside weeks with puroks and they
-    could make up the difference, the cluster is only possible. `recorded` says which weeks have puroks
-    (all of them when not given)."""
+    A barangay that has never reported puroks by then is counted by its barangay total, and a cluster
+    confirmed that way is marked as based on the total. One that has reported them is counted by the
+    largest purok's recorded cases: cases of a week that has only a barangay total are never added to a
+    purok, and where they could make up the difference the cluster is only possible. Confirmed from
+    `TIER2_MIN_CASES`. `recorded` says which weeks have puroks (all of them when not given)."""
     def window(series: np.ndarray) -> np.ndarray:
         total = np.concatenate([np.zeros((TIER2_WEEKS, *series.shape[1:])), np.cumsum(series, axis=0)])
         return total[TIER2_WEEKS:] - total[:-TIER2_WEEKS]
 
     total = window(cases)
     count = total.copy()
-    unknown = np.zeros_like(total)  # cases beside recorded puroks whose purok is not recorded
+    unknown = np.zeros_like(total)  # cases whose purok is not recorded, of a barangay that reports puroks
+    never = np.ones(total.shape, dtype=bool)  # no puroks reported up to that week
     for barangay, by_purok in puroks.items():
         has = recorded[barangay] if recorded else np.ones(len(cases), dtype=bool)
         some = window(has.astype(float)) > 0
         largest = np.max([window(series) for series in by_purok.values()], axis=0)
-        count[:, barangay] = np.where(some, largest, total[:, barangay])
-        unknown[:, barangay] = np.where(some, window(np.where(has, 0, cases[:, barangay])), 0)
+        before = np.cumsum(has) > 0  # reported in this week or an earlier one
+        never[:, barangay] = ~before
+        count[:, barangay] = np.where(some, largest, np.where(before, 0, total[:, barangay]))
+        unknown[:, barangay] = np.where(some, window(np.where(has, 0, cases[:, barangay])), np.where(before, total[:, barangay], 0))
 
     def known(values: np.ndarray) -> np.ndarray:
         out = np.zeros_like(values)
@@ -275,7 +278,7 @@ def cluster_rule(cases: np.ndarray, puroks: dict[int, dict[str, np.ndarray]], de
 
     count, unknown = known(count), known(unknown)
     active = count >= TIER2_MIN_CASES
-    return count, active, ~active & (unknown > 0) & (count + unknown >= TIER2_MIN_CASES), known(total)
+    return count, active, ~active & (unknown > 0) & (count + unknown >= TIER2_MIN_CASES), known(total), active & known(never)
 
 
 def episodes(active: np.ndarray, before: np.ndarray) -> list[tuple[int, int, int, bool]]:
@@ -625,8 +628,8 @@ def report(table: pd.DataFrame, label: str, default: int) -> str:
            "- **Baselines:** the same number of recommendations as the rule in the same town and week, from the top of their own ranking; "
            f"ties random over {rm.TIE_DRAWS} seeded draws; random itself exact.",
            f"- **Onsets** as in the main report; *before* = recommended in one of the {w} weeks before (also {', '.join(map(str, rm.LOOKBACK_ALSO))}).",
-           f"- **Tier 2 cluster:** {TIER2_MIN_CASES} or more cases in one purok in the {TIER2_WEEKS} latest known weeks, in the whole barangay "
-           "where there are no puroks. Cases of a week with only a barangay total are never added to a purok: where they could make up the difference the cluster is only possible, and gets no visit. It lasts while the rule holds and gets one visit; if the rule stops first it is never visited.",
+           f"- **Tier 2 cluster:** {TIER2_MIN_CASES} or more cases in one purok in the {TIER2_WEEKS} latest known weeks, "
+           "in the whole barangay where it has never reported puroks. Cases of a week with only a barangay total are never added to a purok: where a barangay that reports puroks could have reached the count with them, the cluster is only possible, and gets no visit. It lasts while the rule holds and gets one visit; if the rule stops first it is never visited.",
            f"- **Team:** at most {', '.join(map(str, CEILINGS))} visits a week in each town, a ceiling and not a target. One a working day from "
            "Monday after the weekly decision, so days until a visit are rough. Daraga's ceiling of 5 is PROVISIONAL; for Legazpi it is "
            "assumed, not confirmed.",

@@ -26,7 +26,7 @@ export type ScoreResult =
   | { status: "scored" | "unchanged"; runId: number; week: string; casesTo: string }
   | {
       status: "waiting_for_weather"; week: string; casesTo: string; weatherTo: string; needs: string;
-      clusters: { psgc: string; count: number }[];
+      clusters: { psgc: string; count: number; byTotal: boolean }[];
       possible: { psgc: string; total: number }[];
     };
 
@@ -66,12 +66,12 @@ function evaluate(c: Context, origin: number) {
   return c.input.barangays
     .filter((b) => b.townPsgc === c.town)
     .map((b) => {
-      const { count, total, confirmed: cluster, possible } = clusterStatus(c.data.cases.get(b.psgc) ?? new Map(), c.data.puroks.get(b.psgc), origin, c.delay);
+      const { count, total, confirmed: cluster, possible, byTotal } = clusterStatus(c.data.cases.get(b.psgc) ?? new Map(), c.data.puroks.get(b.psgc), origin, c.delay);
       const row = features.rows.get(b.psgc);
       const p = row ? probability(c.model.model, row.features) : null;
       const level = p === null ? null : levelOf(c.model.model, p);
       return {
-        psgc: b.psgc, probability: p, level, cluster, count, possibleTotal: possible ? total : null, row, reason: features.missing.get(b.psgc) ?? "",
+        psgc: b.psgc, probability: p, level, cluster, count, possibleTotal: possible ? total : null, byTotal, row, reason: features.missing.get(b.psgc) ?? "",
         onList: cluster || (level !== null && level >= tier1Level(c.model.model)),
       };
     });
@@ -120,7 +120,7 @@ export function scoreTown(db: Db, townPsgc: string, options: ScoreOptions = {}):
       status: "waiting_for_weather", week, casesTo,
       weatherTo: complete.length ? calendar.weeks[Math.max(...complete)].label : "none",
       needs: calendar.weeks[origin - WEATHER_DELAY].label,
-      clusters: found.filter((r) => r.cluster).map((r) => ({ psgc: r.psgc, count: r.count })),
+      clusters: found.filter((r) => r.cluster).map((r) => ({ psgc: r.psgc, count: r.count, byTotal: r.byTotal })),
       possible: found.flatMap((r) => (r.possibleTotal === null ? [] : [{ psgc: r.psgc, total: r.possibleTotal }])),
     };
   }
@@ -144,12 +144,12 @@ export function scoreTown(db: Db, townPsgc: string, options: ScoreOptions = {}):
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
     ).run(townPsgc, week, model.versionId, casesTo, lastWeather, imports[imports.length - 1], (options.now ?? new Date()).toISOString()).lastInsertRowid);
     for (const i of imports) db.prepare("INSERT INTO score_run_import (run_id, import_id) VALUES (?, ?)").run(id, i);
-    const scored = db.prepare("INSERT INTO score (run_id, psgc, probability, level, tier1, cluster, new_this_week, possible_total, features) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
-    const unscored = db.prepare("INSERT INTO score_missing (run_id, psgc, reason, cluster, new_this_week, possible_total) VALUES (?, ?, ?, ?, ?, ?)");
+    const scored = db.prepare("INSERT INTO score (run_id, psgc, probability, level, tier1, cluster, new_this_week, possible_total, by_total, features) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+    const unscored = db.prepare("INSERT INTO score_missing (run_id, psgc, reason, cluster, new_this_week, possible_total, by_total) VALUES (?, ?, ?, ?, ?, ?, ?)");
     for (const r of results) {
       const isNew = Number(r.onList && !before.has(r.psgc));
-      if (r.probability === null) unscored.run(id, r.psgc, r.reason, Number(r.cluster), isNew, r.possibleTotal);
-      else scored.run(id, r.psgc, r.probability, r.level, Number(r.onList), Number(r.cluster), isNew, r.possibleTotal, JSON.stringify(r.row!.features));
+      if (r.probability === null) unscored.run(id, r.psgc, r.reason, Number(r.cluster), isNew, r.possibleTotal, Number(r.byTotal));
+      else scored.run(id, r.psgc, r.probability, r.level, Number(r.onList), Number(r.cluster), isNew, r.possibleTotal, Number(r.byTotal), JSON.stringify(r.row!.features));
     }
     return id;
   })();
@@ -167,6 +167,8 @@ export interface QueueRow {
   reason: string;
   /** The barangay total where a cluster is possible but not confirmed; otherwise null. */
   possibleTotal: number | null;
+  /** A confirmed cluster that rests on the barangay total: label it (BY_TOTAL_CLUSTER_TEXT). */
+  clusterByTotal: boolean;
 }
 
 export interface Queue {
@@ -193,11 +195,11 @@ export function queueFor(db: Db, townPsgc: string): Queue | undefined {
     | { id: number; decision_week: string; last_case_week: string; last_weather_week: string }
     | undefined;
   if (!run) return undefined;
-  type Stored = { psgc: string; name: string; probability: number | null; level: number | null; tier1: number; cluster: number; new_this_week: number; reason: string; possible_total: number | null };
+  type Stored = { psgc: string; name: string; probability: number | null; level: number | null; tier1: number; cluster: number; new_this_week: number; reason: string; possible_total: number | null; by_total: number };
   const rows = db.prepare(
-    `SELECT s.psgc, b.name, s.probability, s.level, s.tier1, s.cluster, s.new_this_week, '' AS reason, s.possible_total FROM score s JOIN barangay b ON b.psgc = s.psgc WHERE s.run_id = ?
+    `SELECT s.psgc, b.name, s.probability, s.level, s.tier1, s.cluster, s.new_this_week, '' AS reason, s.possible_total, s.by_total FROM score s JOIN barangay b ON b.psgc = s.psgc WHERE s.run_id = ?
      UNION ALL
-     SELECT m.psgc, b.name, NULL, NULL, m.cluster, m.cluster, m.new_this_week, m.reason, m.possible_total FROM score_missing m JOIN barangay b ON b.psgc = m.psgc WHERE m.run_id = ?`,
+     SELECT m.psgc, b.name, NULL, NULL, m.cluster, m.cluster, m.new_this_week, m.reason, m.possible_total, m.by_total FROM score_missing m JOIN barangay b ON b.psgc = m.psgc WHERE m.run_id = ?`,
   ).all(run.id, run.id) as Stored[];
 
   // Max Heap: highest probability first, equal ones by code. A cluster without a score goes to the front.
@@ -206,7 +208,7 @@ export function queueFor(db: Db, townPsgc: string): Queue | undefined {
   const by = new Map(rows.map((r) => [r.psgc, r]));
   const ordered = heap.topK(heap.size).map((e) => by.get(String(e.id))!);
   const row = (r: Stored): QueueRow => ({
-    psgc: r.psgc, name: r.name, probability: r.probability, level: r.level, cluster: r.cluster === 1, newThisWeek: r.new_this_week === 1, reason: r.reason, possibleTotal: r.possible_total,
+    psgc: r.psgc, name: r.name, probability: r.probability, level: r.level, cluster: r.cluster === 1, newThisWeek: r.new_this_week === 1, reason: r.reason, possibleTotal: r.possible_total, clusterByTotal: r.by_total === 1,
   });
   return {
     runId: run.id, week: run.decision_week, casesTo: run.last_case_week, weatherTo: run.last_weather_week,

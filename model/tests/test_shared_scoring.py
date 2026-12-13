@@ -26,6 +26,7 @@ def test_the_scoring_fixture_is_current_and_covers_the_cases_it_is_meant_to():
     together, behind = (v["expected"] for v in stored["variants"])
     assert not together[0]["cluster"] and together[0]["possible_total"] == 4  # puroks one week, only a total the next
     assert not together[1]["cluster"] and together[1]["possible_total"] is None  # three cases split over two puroks
-    assert together[2]["cluster"]
+    assert together[2]["cluster"] and together[2]["by_total"]  # never any puroks
+    assert not together[3]["cluster"] and together[3]["possible_total"] == 4  # puroks before, only totals now
     assert any(a["neighbours"] > b["neighbours"] for a, b in zip(together, behind))  # the border neighbours drop out
     assert any(row["on_list"] for row in together) and not all(row["on_list"] for row in together)

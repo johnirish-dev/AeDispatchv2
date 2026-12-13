@@ -222,6 +222,12 @@ ALTER TABLE score ADD COLUMN possible_total INTEGER;
 ALTER TABLE score_missing ADD COLUMN possible_total INTEGER;
 `;
 
+// A cluster confirmed on the barangay total, to be labelled wherever it is shown.
+const CLUSTER_BASIS = `
+ALTER TABLE score ADD COLUMN by_total INTEGER NOT NULL DEFAULT 0 CHECK (by_total IN (0, 1));
+ALTER TABLE score_missing ADD COLUMN by_total INTEGER NOT NULL DEFAULT 0 CHECK (by_total IN (0, 1));
+`;
+
 export const MIGRATIONS: Migration[] = [
   { name: "001_staff", sql: STAFF },
   { name: "002_registry", sql: REGISTRY },
@@ -233,4 +239,5 @@ export const MIGRATIONS: Migration[] = [
   { name: "008_weather", sql: WEATHER },
   { name: "009_run_inputs", sql: RUN_INPUTS },
   { name: "010_possible_cluster", sql: POSSIBLE_CLUSTER },
+  { name: "011_cluster_basis", sql: CLUSTER_BASIS },
 ];

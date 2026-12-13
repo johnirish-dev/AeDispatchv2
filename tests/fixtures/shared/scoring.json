@@ -1055,23 +1055,8 @@
       ],
       [
        "0500503004",
-       "2026-W01",
-       2
-      ],
-      [
-       "0500503004",
-       "2026-W08",
-       1
-      ],
-      [
-       "0500503004",
-       "2026-W12",
-       2
-      ],
-      [
-       "0500503004",
-       "2026-W19",
-       1
+       "2026-W20",
+       4
       ],
       [
        "0500503005",
@@ -2062,6 +2047,12 @@
        "0500503002",
        "2026-W20",
        "2",
+       1
+      ],
+      [
+       "0500503004",
+       "2026-W10",
+       "1",
        1
       ]
      ]
@@ -3375,6 +3366,7 @@
      "probability": 0.02698446891911766,
      "level": 1,
      "cluster": false,
+     "by_total": false,
      "possible_total": 4,
      "on_list": false
     },
@@ -3398,6 +3390,7 @@
      "probability": 0.0020244110340347076,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3421,15 +3414,16 @@
      "probability": 0.22615140114787033,
      "level": 3,
      "cluster": true,
+     "by_total": true,
      "possible_total": null,
      "on_list": true
     },
     {
      "psgc": "0500503004",
      "features": {
-      "cases_latest": 0.0,
-      "rate_4w": 0.2495632642874969,
-      "change_4w": 0.2495632642874969,
+      "cases_latest": 4.0,
+      "rate_4w": 0.9982530571499876,
+      "change_4w": 0.9982530571499876,
       "neighbour_rate_4w": 0.3734727631649149,
       "season_sin": 0.5027907197793043,
       "season_cos": -0.8644081744776648,
@@ -3441,10 +3435,11 @@
       "log_density": 9.27688873113471
      },
      "neighbours": 6,
-     "probability": 0.015549459345687284,
-     "level": 0,
+     "probability": 0.04288316255831686,
+     "level": 1,
      "cluster": false,
-     "possible_total": null,
+     "by_total": false,
+     "possible_total": 4,
      "on_list": false
     },
     {
@@ -3467,6 +3462,7 @@
      "probability": 0.004873382826671413,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3490,6 +3486,7 @@
      "probability": 0.03219730658008354,
      "level": 1,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3513,6 +3510,7 @@
      "probability": 0.012651666953033639,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3536,6 +3534,7 @@
      "probability": 0.010179190474326633,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3559,6 +3558,7 @@
      "probability": 0.0030481294159026553,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3582,6 +3582,7 @@
      "probability": 0.02961399548116047,
      "level": 1,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3605,6 +3606,7 @@
      "probability": 0.0025804850428646172,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3628,6 +3630,7 @@
      "probability": 0.00020815911684556827,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3651,6 +3654,7 @@
      "probability": 0.0022083484486496146,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3674,6 +3678,7 @@
      "probability": 0.005156923031332767,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3697,6 +3702,7 @@
      "probability": 0.004140968543222631,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3720,6 +3726,7 @@
      "probability": 0.002301498682123817,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3743,6 +3750,7 @@
      "probability": 0.0009782681541150447,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3766,6 +3774,7 @@
      "probability": 0.0003672984595980602,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3789,6 +3798,7 @@
      "probability": 0.002939380902654085,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3812,6 +3822,7 @@
      "probability": 0.00526289446845757,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3835,6 +3846,7 @@
      "probability": 0.002489285193575299,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3844,7 +3856,7 @@
       "cases_latest": 0.0,
       "rate_4w": 0.0,
       "change_4w": -1.0787486515641855,
-      "neighbour_rate_4w": 0.4022166607079013,
+      "neighbour_rate_4w": 0.5362888809438684,
       "season_sin": 0.5027907197793043,
       "season_cos": -0.8644081744776648,
       "rain_1_4": 58.35,
@@ -3855,9 +3867,10 @@
       "log_density": 9.530994472510478
      },
      "neighbours": 6,
-     "probability": 0.004548104001463192,
+     "probability": 0.005664161274205381,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3881,6 +3894,7 @@
      "probability": 0.007501429286600806,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3904,6 +3918,7 @@
      "probability": 0.003008542279057673,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3927,6 +3942,7 @@
      "probability": 0.024253191263876463,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3950,6 +3966,7 @@
      "probability": 0.0051844158957905714,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3973,6 +3990,7 @@
      "probability": 0.000730778415772445,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3982,7 +4000,7 @@
       "cases_latest": 0.0,
       "rate_4w": 0.6321112515802781,
       "change_4w": 0.6321112515802781,
-      "neighbour_rate_4w": 0.3067955207853965,
+      "neighbour_rate_4w": 0.4601932811780948,
       "season_sin": 0.5027907197793043,
       "season_cos": -0.8644081744776648,
       "rain_1_4": 58.35,
@@ -3993,9 +4011,10 @@
       "log_density": 7.316421459548278
      },
      "neighbours": 6,
-     "probability": 0.00218217701486916,
+     "probability": 0.002806843510548908,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4019,6 +4038,7 @@
      "probability": 0.004052842200003301,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4042,6 +4062,7 @@
      "probability": 0.009420121267503585,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4065,6 +4086,7 @@
      "probability": 0.014998137483831709,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4088,6 +4110,7 @@
      "probability": 0.002501777903956296,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4111,6 +4134,7 @@
      "probability": 0.0036726060859306542,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4134,6 +4158,7 @@
      "probability": 0.010600170600375443,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4157,6 +4182,7 @@
      "probability": 0.02961716110724419,
      "level": 1,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4180,6 +4206,7 @@
      "probability": 0.02878122651985117,
      "level": 1,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4203,6 +4230,7 @@
      "probability": 0.004747473687189658,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4226,6 +4254,7 @@
      "probability": 0.0013597370056559976,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4249,6 +4278,7 @@
      "probability": 0.012979998752521309,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4272,6 +4302,7 @@
      "probability": 0.004123665544423368,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4295,6 +4326,7 @@
      "probability": 0.002761420485477008,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4318,6 +4350,7 @@
      "probability": 0.00801123627073968,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4327,7 +4360,7 @@
       "cases_latest": 2.0,
       "rate_4w": 0.37714501225721286,
       "change_4w": 0.18857250612860643,
-      "neighbour_rate_4w": 0.42038885969521805,
+      "neighbour_rate_4w": 0.5780346820809249,
       "season_sin": 0.5027907197793043,
       "season_cos": -0.8644081744776648,
       "rain_1_4": 58.35,
@@ -4338,9 +4371,10 @@
       "log_density": 9.210091487242469
      },
      "neighbours": 6,
-     "probability": 0.04234265529511621,
+     "probability": 0.0542003930585785,
      "level": 1,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4364,6 +4398,7 @@
      "probability": 0.013952023706379962,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4387,6 +4422,7 @@
      "probability": 0.00034662458885674165,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4410,6 +4446,7 @@
      "probability": 0.006625767054325892,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4433,6 +4470,7 @@
      "probability": 0.017252791793040442,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4456,6 +4494,7 @@
      "probability": 0.01231555158450509,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4479,6 +4518,7 @@
      "probability": 0.0011362151492392875,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4488,7 +4528,7 @@
       "cases_latest": 0.0,
       "rate_4w": 0.28686173264486514,
       "change_4w": 0.28686173264486514,
-      "neighbour_rate_4w": 0.3440987071720002,
+      "neighbour_rate_4w": 0.49156958167428594,
       "season_sin": 0.5027907197793043,
       "season_cos": -0.8644081744776648,
       "rain_1_4": 58.35,
@@ -4499,9 +4539,10 @@
       "log_density": 9.233644820571847
      },
      "neighbours": 7,
-     "probability": 0.01174008909292298,
+     "probability": 0.014915547745771243,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4525,6 +4566,7 @@
      "probability": 0.006181615683224266,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4548,6 +4590,7 @@
      "probability": 0.034608824866985806,
      "level": 1,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4571,6 +4614,7 @@
      "probability": 0.0003749389346683433,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4594,6 +4638,7 @@
      "probability": 0.005738540113405988,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     }
@@ -4673,23 +4718,8 @@
       ],
       [
        "0500503004",
-       "2026-W01",
-       2
-      ],
-      [
-       "0500503004",
-       "2026-W08",
-       1
-      ],
-      [
-       "0500503004",
-       "2026-W12",
-       2
-      ],
-      [
-       "0500503004",
-       "2026-W19",
-       1
+       "2026-W20",
+       4
       ],
       [
        "0500503005",
@@ -5680,6 +5710,12 @@
        "0500503002",
        "2026-W20",
        "2",
+       1
+      ],
+      [
+       "0500503004",
+       "2026-W10",
+       "1",
        1
       ]
      ]
@@ -6928,6 +6964,7 @@
      "probability": 0.027415992254978545,
      "level": 1,
      "cluster": false,
+     "by_total": false,
      "possible_total": 4,
      "on_list": false
     },
@@ -6951,6 +6988,7 @@
      "probability": 0.0020244110340347076,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -6974,15 +7012,16 @@
      "probability": 0.245951205703797,
      "level": 3,
      "cluster": true,
+     "by_total": true,
      "possible_total": null,
      "on_list": true
     },
     {
      "psgc": "0500503004",
      "features": {
-      "cases_latest": 0.0,
-      "rate_4w": 0.2495632642874969,
-      "change_4w": 0.2495632642874969,
+      "cases_latest": 4.0,
+      "rate_4w": 0.9982530571499876,
+      "change_4w": 0.9982530571499876,
       "neighbour_rate_4w": 0.3271983640081799,
       "season_sin": 0.5027907197793043,
       "season_cos": -0.8644081744776648,
@@ -6994,10 +7033,11 @@
       "log_density": 9.27688873113471
      },
      "neighbours": 4,
-     "probability": 0.01442607857911676,
-     "level": 0,
+     "probability": 0.03986500719485286,
+     "level": 1,
      "cluster": false,
-     "possible_total": null,
+     "by_total": false,
+     "possible_total": 4,
      "on_list": false
     },
     {
@@ -7020,6 +7060,7 @@
      "probability": 0.004873382826671413,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7043,6 +7084,7 @@
      "probability": 0.03219730658008354,
      "level": 1,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7066,6 +7108,7 @@
      "probability": 0.012651666953033639,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7089,6 +7132,7 @@
      "probability": 0.010179190474326633,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7112,6 +7156,7 @@
      "probability": 0.0030481294159026553,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7135,6 +7180,7 @@
      "probability": 0.02961399548116047,
      "level": 1,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7158,6 +7204,7 @@
      "probability": 0.0025804850428646172,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7181,6 +7228,7 @@
      "probability": 0.00020815911684556827,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7204,6 +7252,7 @@
      "probability": 0.0022083484486496146,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7227,6 +7276,7 @@
      "probability": 0.005156923031332767,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7250,6 +7300,7 @@
      "probability": 0.004140968543222631,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7273,6 +7324,7 @@
      "probability": 0.002301498682123817,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7296,6 +7348,7 @@
      "probability": 0.0009782681541150447,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7319,6 +7372,7 @@
      "probability": 0.0003672984595980602,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7342,6 +7396,7 @@
      "probability": 0.0029483961254853966,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7365,6 +7420,7 @@
      "probability": 0.00526289446845757,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7388,6 +7444,7 @@
      "probability": 0.002489285193575299,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7397,7 +7454,7 @@
       "cases_latest": 0.0,
       "rate_4w": 0.0,
       "change_4w": -1.0787486515641855,
-      "neighbour_rate_4w": 0.4022166607079013,
+      "neighbour_rate_4w": 0.5362888809438684,
       "season_sin": 0.5027907197793043,
       "season_cos": -0.8644081744776648,
       "rain_1_4": 58.35,
@@ -7408,9 +7465,10 @@
       "log_density": 9.530994472510478
      },
      "neighbours": 6,
-     "probability": 0.004548104001463192,
+     "probability": 0.005664161274205381,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7434,6 +7492,7 @@
      "probability": 0.007501429286600806,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7457,6 +7516,7 @@
      "probability": 0.003008542279057673,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7480,6 +7540,7 @@
      "probability": 0.03367861872443465,
      "level": 1,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7503,6 +7564,7 @@
      "probability": 0.0051844158957905714,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7526,6 +7588,7 @@
      "probability": 0.000730778415772445,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7535,7 +7598,7 @@
       "cases_latest": 0.0,
       "rate_4w": 0.6321112515802781,
       "change_4w": 0.6321112515802781,
-      "neighbour_rate_4w": 0.23007899378786717,
+      "neighbour_rate_4w": 0.46015798757573434,
       "season_sin": 0.5027907197793043,
       "season_cos": -0.8644081744776648,
       "rain_1_4": 58.35,
@@ -7546,9 +7609,10 @@
       "log_density": 7.316421459548278
      },
      "neighbours": 4,
-     "probability": 0.0019239317355773597,
+     "probability": 0.002806680997244706,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7572,6 +7636,7 @@
      "probability": 0.004052842200003301,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7595,6 +7660,7 @@
      "probability": 0.009420121267503585,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7618,6 +7684,7 @@
      "probability": 0.014998137483831709,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7641,6 +7708,7 @@
      "probability": 0.002501777903956296,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7664,6 +7732,7 @@
      "probability": 0.0036726060859306542,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7687,6 +7756,7 @@
      "probability": 0.010600170600375443,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7710,6 +7780,7 @@
      "probability": 0.027884630297783992,
      "level": 1,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7733,6 +7804,7 @@
      "probability": 0.03472356260185942,
      "level": 1,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7756,6 +7828,7 @@
      "probability": 0.00774891262416948,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7779,6 +7852,7 @@
      "probability": 0.0011842340345559036,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7802,6 +7876,7 @@
      "probability": 0.012979998752521309,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7825,6 +7900,7 @@
      "probability": 0.004123665544423368,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7848,6 +7924,7 @@
      "probability": 0.002761420485477008,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7871,6 +7948,7 @@
      "probability": 0.00801123627073968,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7880,7 +7958,7 @@
       "cases_latest": 2.0,
       "rate_4w": 0.37714501225721286,
       "change_4w": 0.18857250612860643,
-      "neighbour_rate_4w": 0.2767017155506364,
+      "neighbour_rate_4w": 0.48422800221361373,
       "season_sin": 0.5027907197793043,
       "season_cos": -0.8644081744776648,
       "rain_1_4": 58.35,
@@ -7891,9 +7969,10 @@
       "log_density": 9.210091487242469
      },
      "neighbours": 4,
-     "probability": 0.03372909838613066,
+     "probability": 0.04681213749551155,
      "level": 1,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7917,6 +7996,7 @@
      "probability": 0.013952023706379962,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7940,6 +8020,7 @@
      "probability": 0.00034662458885674165,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7963,6 +8044,7 @@
      "probability": 0.006625767054325892,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7986,6 +8068,7 @@
      "probability": 0.017252791793040442,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -8009,6 +8092,7 @@
      "probability": 0.01231555158450509,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -8032,6 +8116,7 @@
      "probability": 0.0011362151492392875,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -8041,7 +8126,7 @@
       "cases_latest": 0.0,
       "rate_4w": 0.28686173264486514,
       "change_4w": 0.28686173264486514,
-      "neighbour_rate_4w": 0.3440987071720002,
+      "neighbour_rate_4w": 0.49156958167428594,
       "season_sin": 0.5027907197793043,
       "season_cos": -0.8644081744776648,
       "rain_1_4": 58.35,
@@ -8052,9 +8137,10 @@
       "log_density": 9.233644820571847
      },
      "neighbours": 7,
-     "probability": 0.01174008909292298,
+     "probability": 0.014915547745771243,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -8078,6 +8164,7 @@
      "probability": 0.006181615683224266,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -8101,6 +8188,7 @@
      "probability": 0.03841755412635647,
      "level": 1,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -8124,6 +8212,7 @@
      "probability": 0.0004550083421918958,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     },
@@ -8147,6 +8236,7 @@
      "probability": 0.008471072649820768,
      "level": 0,
      "cluster": false,
+     "by_total": false,
      "possible_total": null,
      "on_list": false
     }

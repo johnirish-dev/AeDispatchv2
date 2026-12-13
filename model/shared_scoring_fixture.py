@@ -68,6 +68,12 @@ def _counts(codes: list[str], weeks: list[str], town: str) -> tuple[list, list]:
             if town == DARAGA and i == 1 and w >= 16:  # three cases split over two puroks: no cluster
                 puroks += [[code, week, "1", 1], [code, week, "2", 1 if w == len(weeks) - 1 else 0]]
                 continue
+            if town == DARAGA and i == 3:  # reported puroks once, then only totals: possible, not confirmed
+                if w == 9:
+                    puroks.append([code, week, "1", 1])
+                elif w == len(weeks) - 1:
+                    totals.append([code, week, 4])
+                continue
             if town == DARAGA and i == 2 and w >= 18:  # a barangay with a clear cluster and a high score
                 n = 6
             if n:
@@ -122,6 +128,7 @@ def build() -> dict:
             expected.append({
                 "psgc": code, "features": {k: float(v) for k, v in row.items()}, "neighbours": int(rows["neighbour_count"].iloc[i]),
                 "probability": probabilities[i], "level": int(levels[i]), "cluster": cluster,
+                "by_total": bool(panel["by_total"][origin, i]),
                 "possible_total": int(panel["total"][origin, i]) if panel["possible"][origin, i] else None,
                 "on_list": bool(levels[i] >= tier1_from or cluster),
             })

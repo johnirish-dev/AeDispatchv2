@@ -71,6 +71,7 @@ describe("the same results as the Python reference", () => {
         const cluster = status.confirmed;
         expect(cluster, want.psgc).toBe(want.cluster);
         expect(status.possible ? status.total : null, want.psgc).toBe(want.possible_total);
+        expect(status.byTotal, want.psgc).toBe(want.by_total);
         expect(cluster || levelOf(model, p)! >= tier1Level(model)).toBe(want.on_list);
       }
     });
@@ -118,8 +119,9 @@ describe("scoring a town", () => {
     expect(queue.ranked).toHaveLength(54);
     expect(queue.ranked.map((r) => r.probability)).toEqual([...queue.ranked.map((r) => r.probability!)].sort((a, b) => b - a));
     expect(queue.tier2.map((r) => r.psgc)).toEqual(["0500503003"]);
-    // puroks one week, only a total the next: not a confirmed cluster, so no team visit
-    expect(queue.possible.map((r) => [r.psgc, r.possibleTotal])).toEqual([["0500503001", 4]]);
+    expect(queue.tier2[0].clusterByTotal).toBe(true); // it never reported puroks
+    // puroks one week and only a total the next, or puroks long before: no confirmed cluster, so no team visit
+    expect(queue.possible.map((r) => [r.psgc, r.possibleTotal]).sort()).toEqual([["0500503001", 4], ["0500503004", 4]]);
     expect(queue.tier1.length).toBeGreaterThanOrEqual(queue.tier2.length);
     expect(queue.teamVisitsPerWeekMax).toBeGreaterThan(0);
     expect(count(db, "score_run_import")).toBe(1);
@@ -159,7 +161,7 @@ describe("scoring a town", () => {
     const result = scoreTown(db, DARAGA, { now: NOW, stored: short });
     expect(result).toMatchObject({ status: "waiting_for_weather", week: "2026-W22", needs: "2026-W21", weatherTo: "2026-W20" });
     expect(result.status === "waiting_for_weather" && result.clusters.map((c) => c.psgc)).toEqual(["0500503003"]);
-    expect(result.status === "waiting_for_weather" && result.possible.map((c) => c.psgc)).toEqual(["0500503001"]);
+    expect(result.status === "waiting_for_weather" && result.possible.map((c) => c.psgc)).toEqual(["0500503001", "0500503004"]);
     expect(count(db, "score_run")).toBe(0);
   });
 

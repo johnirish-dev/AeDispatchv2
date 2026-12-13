@@ -1,20 +1,25 @@
 // The Tier 2 cluster rule, as in model/replay.py `cluster_rule` (the reference): 3 or more cases in
-// one purok in the two latest known weeks, in the whole barangay where those weeks have no puroks.
-// Cases of a week that has only a barangay total are never added to a purok: where they could make up
-// the difference, the cluster is only possible. Only a confirmed cluster sends the team out.
+// one purok in the two latest known weeks; in the whole barangay only where it has never reported
+// puroks, and then marked as based on the total. Cases of a week that has only a barangay total are
+// never added to a purok: where a barangay that reports puroks could have reached 3 with them, the
+// cluster is only possible. Only a confirmed cluster sends the team out.
 
 export const CLUSTER_MIN_CASES = 3;
 export const CLUSTER_WEEKS = 2;
 
 export const POSSIBLE_CLUSTER_TEXT = "possible cluster: purok not recorded for some cases";
+/** Shown with every cluster confirmed on the barangay total, on every screen and in the group-chat message. */
+export const BY_TOTAL_CLUSTER_TEXT = "based on the barangay total; purok not recorded";
 
 export interface ClusterStatus {
-  /** The largest purok's recorded cases, or the barangay total where no week has puroks. */
+  /** The largest purok's recorded cases, or the barangay total where no puroks were ever reported. */
   count: number;
   /** The barangay's cases in the window. */
   total: number;
   confirmed: boolean;
   possible: boolean;
+  /** Confirmed on the barangay total, because no purok was ever reported. */
+  byTotal: boolean;
 }
 
 /**
@@ -32,8 +37,11 @@ export function clusterStatus(
   const all = sum(weeks.map((w) => total.get(w) ?? 0));
   const listed = new Set([...(puroks?.values() ?? [])].flatMap((byWeek) => [...byWeek.keys()]));
   const recorded = weeks.filter((w) => listed.has(w));
-  const count = recorded.length ? Math.max(...[...puroks!.values()].map((byWeek) => sum(recorded.map((w) => byWeek.get(w) ?? 0)))) : all;
-  const unknown = recorded.length ? sum(weeks.filter((w) => !listed.has(w)).map((w) => total.get(w) ?? 0)) : 0;
+  const reported = [...listed].some((w) => w <= origin - delay); // in the window or before it
+  const largest = () => Math.max(...[...puroks!.values()].map((byWeek) => sum(recorded.map((w) => byWeek.get(w) ?? 0))));
+  const count = recorded.length ? largest() : reported ? 0 : all;
+  const unknown = !reported ? 0 : recorded.length ? sum(weeks.filter((w) => !listed.has(w)).map((w) => total.get(w) ?? 0)) : all;
   const confirmed = count >= CLUSTER_MIN_CASES;
-  return { count, total: all, confirmed, possible: !confirmed && unknown > 0 && count + unknown >= CLUSTER_MIN_CASES };
+  const possible = !confirmed && unknown > 0 && count + unknown >= CLUSTER_MIN_CASES;
+  return { count, total: all, confirmed, possible, byTotal: confirmed && !reported };
 }
