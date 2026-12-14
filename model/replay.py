@@ -4,12 +4,13 @@
     .venv\\Scripts\\python -m model.replay --cases data/private/file.csv --label REAL
 
 TIER 1. Any barangay that qualifies is recommended for its own health workers: no weekly limit.
-Here: model probability at or above a cut-off, or an open Tier 2 cluster. Each baseline is given
+Here: model probability at or above a cut-off, or an open Tier 2 cluster, confirmed or possible. Each baseline is given
 the same number of recommendations in the same town and week.
 
 TIER 2. In this replay the health office team visits confirmed clusters only: 3 or more cases in one purok in
 the two latest known weeks (the whole barangay where it has never reported puroks). Cases of a week with
-only a barangay total are never added to a purok; they can make a cluster possible, not confirmed. The replay lets
+only a barangay total are never added to a purok; they can make a cluster possible, not confirmed, unless the
+barangay's purok count is registered and they cannot all fit at 2 a purok ("confirmed by count"). The replay lets
 the team make at most so many visits a week, and the model only orders the waiting clusters. That limit is for this
 evaluation only: the app assigns and caps no visits, lists confirmed and possible clusters by priority, and the
 officer decides. One visit a working day is the Daraga health office's figure (PROVISIONAL; assumed for Legazpi).
@@ -34,6 +35,7 @@ from model import ranking_metrics as rm
 from model.evaluate import _cell, _markdown, collect, town_ks
 from model.export import output_dirs
 from model.fairness import GROUPS, size_groups
+from model.puroks import load_purok_counts
 from model.registry import load_registry
 from model.run_model import case_files, prepare, synthetic_case_file
 from model.splits import SplitSettings
@@ -227,7 +229,7 @@ def pool(parts: list[dict], counts: np.ndarray) -> tuple[dict, dict]:
 
 # ---- the data both tiers need ---------------------------------------------------------------------------
 
-def case_panel(data, calendar, codes: list[str], delay: int) -> dict:
+def case_panel(data, calendar, codes: list[str], delay: int, purok_counts: dict[str, int] | None = None) -> dict:
     """Arrays over (calendar week, barangay): the cases, and what the cluster rule knows at the end of
     that week (`cluster_rule`)."""
     size, column = len(calendar.weeks), {c: i for i, c in enumerate(codes)}
@@ -237,25 +239,40 @@ def case_panel(data, calendar, codes: list[str], delay: int) -> dict:
             cases[calendar.index(row.week_label), column[row.psgc]] = row.cases
     puroks: dict[int, dict[str, np.ndarray]] = {}
     recorded: dict[int, np.ndarray] = {}  # the weeks in which a barangay's cases have puroks
+    first: dict[tuple[int, str], int] = {}  # the week each purok name first appears
     for row in data.purok_weeks.itertuples(index=False):
         if row.psgc in column:
             series = puroks.setdefault(column[row.psgc], {}).setdefault(row.purok, np.zeros(size))
             series[calendar.index(row.week_label)] += row.cases
-            recorded.setdefault(column[row.psgc], np.zeros(size, dtype=bool))[calendar.index(row.week_label)] = True
-    count, active, possible, total, by_total = cluster_rule(cases, puroks, delay, recorded)
-    return {"codes": codes, "cases": cases, "count": count, "active": active, "possible": possible, "total": total, "by_total": by_total}
+            week = calendar.index(row.week_label)
+            recorded.setdefault(column[row.psgc], np.zeros(size, dtype=bool))[week] = True
+            key = (column[row.psgc], row.purok)
+            first[key] = min(week, first.get(key, week))
+    names: dict[int, np.ndarray] = {}  # how many purok names each barangay has used up to each week
+    for (barangay, _), week in first.items():
+        names.setdefault(barangay, np.zeros(size))[week:] += 1
+    known_counts = load_purok_counts() if purok_counts is None else purok_counts
+    registered = {column[c]: n for c, n in known_counts.items() if c in column}
+    count, active, possible, total, by_total, by_count = cluster_rule(cases, puroks, delay, recorded, registered, names)
+    return {"codes": codes, "cases": cases, "count": count, "active": active, "possible": possible, "total": total,
+            "by_total": by_total, "by_count": by_count}
 
 
 def cluster_rule(cases: np.ndarray, puroks: dict[int, dict[str, np.ndarray]], delay: int,
-                 recorded: dict[int, np.ndarray] | None = None) -> tuple[np.ndarray, ...]:
-    """(count, confirmed, possible, barangay total, confirmed on the total) at the end of week t, over the
+                 recorded: dict[int, np.ndarray] | None = None, registered: dict[int, int] | None = None,
+                 names: dict[int, np.ndarray] | None = None) -> tuple[np.ndarray, ...]:
+    """(count, confirmed, possible, barangay total, confirmed on the total, confirmed by count) at the end of week t, over the
     `TIER2_WEEKS` weeks ending at t - delay.
 
     A barangay that has never reported puroks by then is counted by its barangay total, and a cluster
     confirmed that way is marked as based on the total. One that has reported them is counted by the
     largest purok's recorded cases: cases of a week that has only a barangay total are never added to a
     purok, and where they could make up the difference the cluster is only possible. Confirmed from
-    `TIER2_MIN_CASES`. `recorded` says which weeks have puroks (all of them when not given)."""
+    `TIER2_MIN_CASES`. `recorded` says which weeks have puroks (all of them when not given).
+
+    Counting confirms a possible cluster where the number of puroks is registered: if the cases cannot
+    all fit with no purok above `TIER2_MIN_CASES - 1`, counting those already recorded, one purok has
+    reached the count. A count smaller than the purok names used (`names`) is wrong and is not used."""
     def window(series: np.ndarray) -> np.ndarray:
         total = np.concatenate([np.zeros((TIER2_WEEKS, *series.shape[1:])), np.cumsum(series, axis=0)])
         return total[TIER2_WEEKS:] - total[:-TIER2_WEEKS]
@@ -264,7 +281,12 @@ def cluster_rule(cases: np.ndarray, puroks: dict[int, dict[str, np.ndarray]], de
     count = total.copy()
     unknown = np.zeros_like(total)  # cases whose purok is not recorded, of a barangay that reports puroks
     never = np.ones(total.shape, dtype=bool)  # no puroks reported up to that week
+    fits = np.zeros(total.shape, dtype=bool)  # the window's cases cannot fit the registered puroks
     for barangay, by_purok in puroks.items():
+        number = (registered or {}).get(barangay)
+        if number:
+            used = names[barangay] if names else np.full(len(cases), len(by_purok))
+            fits[:, barangay] = (used <= number) & (total[:, barangay] > (TIER2_MIN_CASES - 1) * number)
         has = recorded[barangay] if recorded else np.ones(len(cases), dtype=bool)
         some = window(has.astype(float)) > 0
         largest = np.max([window(series) for series in by_purok.values()], axis=0)
@@ -280,7 +302,11 @@ def cluster_rule(cases: np.ndarray, puroks: dict[int, dict[str, np.ndarray]], de
 
     count, unknown = known(count), known(unknown)
     active = count >= TIER2_MIN_CASES
-    return count, active, ~active & (unknown > 0) & (count + unknown >= TIER2_MIN_CASES), known(total), active & known(never)
+    possible = ~active & (unknown > 0) & (count + unknown >= TIER2_MIN_CASES)
+    by_count = possible & known(fits).astype(bool)
+    by_total = active & known(never).astype(bool)
+    count = np.where(by_count, known(total), count)  # no purok is known to hold them: the barangay total
+    return count, active | by_count, possible & ~by_count, known(total), by_total, by_count
 
 
 def episodes(active: np.ndarray, before: np.ndarray) -> list[tuple[int, int, int, bool]]:
@@ -312,6 +338,7 @@ def two_tier_inputs(mine: pd.DataFrame, panel: dict) -> dict:
         "codes": codes, "weeks": weeks,
         **{name: mine[name].to_numpy(dtype=float).reshape(shape) for name in ("model", "last_week", "case_only", "se1_formula", "upri")},
         "active": panel["active"][at][:, column], "active_before": panel["active"][at[0] - 1][column],
+        "possible": panel["possible"][at][:, column],
         "count": panel["count"][at][:, column],
         "later": panel["cases"][at + 1][:, column] + panel["cases"][at + 2][:, column],
     }
@@ -524,13 +551,13 @@ def two_tiers(frames: dict, panels: dict, labels: pd.DataFrame, towns, registry,
             measured = {}
             for t in present:
                 data = inputs[(default, t.psgc)]
-                rule = (data["model"] >= cut_off) | data["active"]
+                rule = (data["model"] >= cut_off) | data["active"] | data["possible"]
                 number = rule.sum(axis=1)
                 keys = rm.tie_keys(rule.size, draws).reshape(draws, *rule.shape)
                 for name, column in {RULE: None, **BASELINES}.items():
                     visited = rule[None] if name == RULE else None if column is None else same_number(data[column], keys, number)
                     measured[(t.psgc, name)] = tier1_measure(data, judged[t.psgc], rule, visited, size[t.psgc], week_values)
-                measured[(t.psgc, "cluster_only")] = float((data["active"] & (data["model"] < cut_off)).sum() / len(rule))
+                measured[(t.psgc, "cluster_only")] = float(((data["active"] | data["possible"]) & (data["model"] < cut_off)).sum() / len(rule))
             for scope, members in scopes:
                 replayed = np.isin(week_values, np.concatenate([inputs[(default, t.psgc)]["weeks"] for t in members]))
                 pooled = {}
@@ -625,13 +652,13 @@ def report(table: pd.DataFrame, label: str, default: int) -> str:
            "Visits and days until a visit are simulated here; in the app the officer records status only, with no inspection form.", "",
            "## Rules, fixed before running", "",
            f"- **Tier 1:** every barangay with a model probability at or above the cut-off ({', '.join(f'{c:g}' for c in CUT_OFFS)}), or with an "
-           "open Tier 2 cluster. No weekly limit. A barangay counts in every week it qualifies, since the app cannot know whether anything "
+           "open Tier 2 cluster, confirmed or possible. No weekly limit. A barangay counts in every week it qualifies, since the app cannot know whether anything "
            "was done; *repeated* means recommended the week before too.",
            "- **Baselines:** the same number of recommendations as the rule in the same town and week, from the top of their own ranking; "
            f"ties random over {rm.TIE_DRAWS} seeded draws; random itself exact.",
            f"- **Onsets** as in the main report; *before* = recommended in one of the {w} weeks before (also {', '.join(map(str, rm.LOOKBACK_ALSO))}).",
            f"- **Tier 2 cluster:** {TIER2_MIN_CASES} or more cases in one purok in the {TIER2_WEEKS} latest known weeks, "
-           "in the whole barangay where it has never reported puroks. Cases of a week with only a barangay total are never added to a purok: where a barangay that reports puroks could have reached the count with them, the cluster is only possible and is not replayed. In this replay a confirmed cluster lasts while the rule holds and gets one visit; if the rule stops first it is never visited.",
+           "in the whole barangay where it has never reported puroks. Cases of a week with only a barangay total are never added to a purok: where a barangay that reports puroks could have reached the count with them, the cluster is only possible and is not replayed in Tier 2 (it does count for Tier 1). Where the number of puroks is registered and the cases cannot fit at 2 a purok, it is confirmed by count. In this replay a confirmed cluster lasts while the rule holds and gets one visit; if the rule stops first it is never visited.",
            f"- **Team (this replay only):** at most {', '.join(map(str, CEILINGS))} visits a week in each town, a ceiling and not a target. One a working day from "
            "Monday after the weekly decision, so days until a visit are rough. One a working day is the Daraga health office's figure: Daraga's ceiling of 5 "
            "is PROVISIONAL, and Legazpi's is assumed, not confirmed. The app itself assigns and caps no visits: the officer decides.",

@@ -12,6 +12,7 @@ CENSUS = DATA / "2020-census-total-popn-brgy_adm4_new-pcode.xlsx"
 
 BARANGAYS = REGISTRY_DIR / "barangays.csv"
 ALIASES = REGISTRY_DIR / "barangay_aliases.csv"
+PUROK_COUNTS = REGISTRY_DIR / "barangay_puroks.csv"  # kept by hand
 WEEK_CALENDAR = REGISTRY_DIR / "week_calendar.csv"
 
 SYNTHETIC_DIR = DATA / "synthetic"

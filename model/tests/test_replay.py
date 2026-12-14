@@ -77,7 +77,7 @@ def test_the_cluster_rule_uses_the_two_latest_known_weeks_and_puroks_where_there
     cases = np.zeros((6, 2))
     cases[2] = [3, 2]
     cases[3] = [0, 1]
-    count, active, possible, _, by_total = cluster_rule(cases, {}, delay=1)
+    count, active, possible, _, by_total, _ = cluster_rule(cases, {}, delay=1)
     assert not possible.any() and (by_total == active).all()  # never any puroks: confirmed on the total
     assert count[:, 1].tolist() == [0, 0, 0, 2, 3, 1]  # the weeks ending one week back
     assert active[:, 0].tolist() == [False, False, False, True, True, False]
@@ -97,7 +97,7 @@ def test_cases_without_a_purok_make_a_cluster_possible_never_confirmed():
     purok_weeks = pd.DataFrame(  # weeks 0, 4 and 6 have puroks, the others a total only
         {"psgc": code, "week_label": [weeks[0], weeks[0], weeks[4], weeks[6]], "purok": ["1", "2", "1", "2"], "cases": [1, 1, 3, 1]})
     data = SimpleNamespace(barangay_weeks=barangay_weeks, purok_weeks=purok_weeks)
-    panel = case_panel(data, calendar, [code], delay=0)
+    panel = case_panel(data, calendar, [code], delay=0, purok_counts={})
     at = slice(start, start + 8)
     # puroks reported since week 0, so a total is never counted for one: weeks 2 and 3 have none recorded
     assert panel["count"][at, 0].tolist() == [1, 1, 0, 0, 3, 3, 1, 1]
@@ -107,10 +107,33 @@ def test_cases_without_a_purok_make_a_cluster_possible_never_confirmed():
     assert panel["possible"][at, 0].tolist() == [False, True, False, True, False, False, False, False]
     # before any purok was reported, the same totals are a confirmed cluster, marked as based on the total
     later = SimpleNamespace(barangay_weeks=barangay_weeks, purok_weeks=purok_weeks[purok_weeks["week_label"] == weeks[0]].assign(week_label=weeks[6]))
-    panel = case_panel(later, calendar, [code], delay=0)
+    panel = case_panel(later, calendar, [code], delay=0, purok_counts={})
     assert panel["active"][start + 1 : start + 5, 0].tolist() == [True, False, True, True]
     assert panel["by_total"][start + 1 : start + 5, 0].tolist() == [True, False, True, True]
     assert panel["total"][start + 1, 0] == 4
+
+
+def _counting(last: int, before: int, registered: int | None, named: int = 1, recorded_two: bool = False):
+    """One barangay that reported puroks in week 0, then `before` and `last` cases in weeks 3 and 4
+    (week 3 as 2 cases in one purok when `recorded_two`)."""
+    cases = np.array([[0.0], [0.0], [0.0], [float(2 if recorded_two else before)], [float(last)]])
+    puroks = {0: {str(i): np.zeros(5) for i in range(named)}}
+    has = np.array([True, False, False, recorded_two, False])
+    if recorded_two:
+        puroks[0]["0"][3] = 2
+    out = cluster_rule(cases, puroks, 0, {0: has}, {0: registered} if registered else {})
+    count, active, possible, total, by_total, by_count = (values[4, 0] for values in out)
+    return int(count), bool(active), bool(possible), bool(by_count), bool(by_total)
+
+
+def test_counting_confirms_a_cluster_only_where_the_cases_cannot_fit_the_puroks():
+    assert _counting(3, 4, registered=3) == (7, True, False, True, False)  # 7 cases, 3 puroks: one has 3 or more
+    assert _counting(3, 3, registered=3) == (0, False, True, False, False)  # 6 fit, 2 in each
+    assert _counting(5, 0, registered=3, recorded_two=True) == (7, True, False, True, False)  # 2 recorded, 5 more
+    assert _counting(4, 0, registered=3, recorded_two=True) == (2, False, True, False, False)
+    assert _counting(3, 4, registered=None) == (0, False, True, False, False)  # number of puroks unknown
+    assert _counting(3, 4, registered=3, named=4) == (0, False, True, False, False)  # the count is wrong
+    assert _counting(3, 0, registered=1) == (3, True, False, True, False)
 
 
 def test_episodes_are_unbroken_runs():

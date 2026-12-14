@@ -13,6 +13,8 @@ import type { Db } from "../db/connection";
 import { findStaffByUsername } from "../db/repositories/userRepo";
 import { hashPassword, verifyPassword } from "../db/security";
 import { AppError } from "../errors";
+import { loadTowns } from "../registry/towns";
+import { databaseLabel } from "../services/dataLabel";
 import * as v from "../validate";
 
 export const OFFICER_COOKIE = "aed_officer";
@@ -181,7 +183,8 @@ export function authRoutes(db: Db, sessions: SessionManager): Router {
   });
 
   router.get("/me", requireOfficer(db, sessions), (req, res) => {
-    res.json({ user: req.officer });
+    const town = loadTowns().find((t) => t.psgc === req.officer!.townPsgc);
+    res.json({ user: req.officer, town: { psgc: req.officer!.townPsgc, name: town?.name ?? "" }, dataLabel: databaseLabel(db) ?? null });
   });
 
   return router;

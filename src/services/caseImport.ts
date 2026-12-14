@@ -19,6 +19,14 @@ export interface Officer {
   townPsgc: string;
 }
 
+/** A stored count that would become 0 only because the file has no row for that barangay and week. */
+export interface Zeroed {
+  psgc: string;
+  name: string;
+  week: string;
+  cases: number;
+}
+
 export interface CaseCheck {
   firstWeek: string;
   lastWeek: string;
@@ -30,6 +38,9 @@ export interface CaseCheck {
   replaced: number;
   /** Of those, how many go from some cases to 0 only because the file has no row for them. */
   zeroed: number;
+  /** Which ones, and the key an import must give back to set them to 0. */
+  zeroedList: Zeroed[];
+  zeroKey: string;
   /** Rows of other towns left out of a SYNTHETIC file. */
   otherTownRows: number;
   warnings: string[];
@@ -73,18 +84,22 @@ function plan(db: Db, officer: Officer, text: string, label: DataLabel): Planned
 
   const current = db.prepare("SELECT cases FROM current_case_week WHERE psgc = ? AND week = ?");
   let replaced = 0;
-  let zeroed = 0;
+  const zeroedList: Zeroed[] = [];
+  const nameOf = new Map(barangays.map((b) => [b.psgc, b.name]));
   for (const row of loaded.weeks) {
     const old = current.get(row.psgc, row.week) as { cases: number } | undefined;
     if (!old || old.cases === row.cases) continue;
     replaced++;
-    if (loaded.filled.has(`${row.psgc}|${row.week}`)) zeroed++;
+    if (loaded.filled.has(`${row.psgc}|${row.week}`)) zeroedList.push({ psgc: row.psgc, name: nameOf.get(row.psgc)!, week: row.week, cases: old.cases });
   }
+  zeroedList.sort((a, b) => a.name.localeCompare(b.name) || a.week.localeCompare(b.week));
+  const zeroed = zeroedList.length;
+  const zeroKey = createHash("sha256").update(zeroedList.map((z) => `${z.psgc}|${z.week}|${z.cases}`).join()).digest("hex");
   const warnings = [];
   if (loaded.filledZeros) warnings.push(`${loaded.filledZeros} barangay-week(s) had no row and are taken as 0 cases.`);
   if (zeroed) warnings.push(`${zeroed} stored count(s) would become 0 because the file has no row for them. Send the whole week, not only the corrected barangays.`);
   const { firstWeek, lastWeek, rowsInFile, totalCases, filledZeros, otherTownRows } = loaded;
-  return { loaded, label, check: { firstWeek, lastWeek, rowsInFile, totalCases, filledZeros, replaced, zeroed, otherTownRows, warnings } };
+  return { loaded, label, check: { firstWeek, lastWeek, rowsInFile, totalCases, filledZeros, replaced, zeroed, zeroedList, zeroKey, otherTownRows, warnings } };
 }
 
 /** REAL or SYNTHETIC, from the file's data_label column or as given; never assumed. */
@@ -94,7 +109,7 @@ export function fileLabel(text: string, given?: string): DataLabel {
   const column = header.map((h) => h.trim()).indexOf("data_label");
   const inFile = column < 0 ? undefined : records.find((r) => r.some((cell) => cell.trim() !== ""))?.[column]?.trim();
   const label = inFile || given;
-  if (label !== "REAL" && label !== "SYNTHETIC") throw new AppError(400, "Say what the file holds: --label REAL or --label SYNTHETIC (or a data_label column).");
+  if (label !== "REAL" && label !== "SYNTHETIC") throw new AppError(400, "Say what the file holds, REAL or SYNTHETIC, or give it a data_label column.");
   if (given && given !== label) throw new AppError(400, `The file says ${label}, not ${given}.`);
   return label;
 }
@@ -103,9 +118,20 @@ export function checkCases(db: Db, officer: Officer, text: string, label: DataLa
   return plan(db, officer, text, label).check;
 }
 
-export function importCases(db: Db, officer: Officer, file: { name: string; text: string }, label: DataLabel, at = new Date()): CaseCheck & { importId: number } {
+export function importCases(
+  db: Db,
+  officer: Officer,
+  file: { name: string; text: string },
+  label: DataLabel,
+  /** `confirmZero`: the `zeroKey` of a check, where the officer accepts that those counts become 0. */
+  options: { at?: Date; confirmZero?: string } = {},
+): CaseCheck & { importId: number } {
+  const at = options.at ?? new Date();
   return db.transaction(() => {
     const { loaded, check } = plan(db, officer, file.text, label);
+    if (check.zeroed && options.confirmZero !== check.zeroKey) {
+      throw new AppError(409, `${check.zeroed} stored count(s) would become 0. Confirm that first.`, { check });
+    }
     setDatabaseLabel(db, label);
     const importId = Number(
       db.prepare(

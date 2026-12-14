@@ -3,6 +3,7 @@ import express from "express";
 import { authRoutes, requireOfficer } from "./api/auth";
 import type { AppDeps } from "./api/deps";
 import { errorHandler, notFound } from "./api/http";
+import { officerRoutes } from "./api/officer";
 
 // The app is built here and started in server.ts, so tests can use it without
 // opening a fixed port. Without `deps` it serves only the health check.
@@ -16,8 +17,8 @@ export function createApp(deps?: AppDeps) {
 
   if (deps) {
     app.use("/api/auth", authRoutes(deps.db, deps.sessions));
-    // Every officer route needs the signed-in session. The routes themselves come in later stages.
-    app.use("/api/officer", requireOfficer(deps.db, deps.sessions));
+    // Every officer route needs the signed-in session.
+    app.use("/api/officer", requireOfficer(deps.db, deps.sessions), officerRoutes(deps.db));
   }
 
   app.use("/api", notFound);

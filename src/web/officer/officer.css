@@ -315,62 +315,12 @@
   .decision { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* ---------- case import ---------- */
-.import { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--s-4); align-items: stretch; }
-.import__main { display: grid; gap: var(--s-4); min-width: 0; align-content: start; }
-.import__row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: var(--s-4); align-items: stretch; }
-.dropzone {
-  display: grid; justify-items: center; gap: var(--s-2); padding: var(--s-6) var(--s-4);
-  border: 1.5px dashed var(--line-strong); border-radius: var(--r-lg); background: var(--surface); text-align: center;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
-}
-.dropzone__body { display: grid; justify-items: center; gap: var(--s-2); width: 100%; }
-.dropzone.has-file { border-style: solid; padding: var(--s-4); text-align: left; }
-.dropzone.has-file .dropzone__body { justify-items: stretch; gap: var(--s-4); }
-.file { display: flex; align-items: center; gap: var(--s-4); min-width: 0; }
-.file__icon { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: var(--r-md); background: var(--accent-tint); color: var(--brand-dark); }
-.file__icon svg { width: 22px; height: 22px; }
-.file__text { display: grid; min-width: 0; flex: 1; }
-.file__name { font-weight: 600; overflow-wrap: anywhere; }
-.file__meta { color: var(--muted); font-size: var(--fs-sm); }
-.file__status { display: inline-flex; align-items: center; gap: var(--s-1); flex: none; padding: var(--s-1) var(--s-3); border: 1px dashed var(--line-strong); border-radius: 999px; font-size: var(--fs-sm); font-weight: 600; }
-.file__status svg { width: 14px; height: 14px; }
-.file__status--ok { border-style: solid; border-color: var(--brand-dark); background: var(--accent-tint); color: var(--brand-dark); }
-.file__status--checking { color: var(--muted); }
-.dropzone.has-file .import__after { margin-top: 0; padding-top: var(--s-4); border-top: 1px solid var(--line); }
-.file__problems { padding: var(--s-3) var(--s-4); border: 1px solid var(--line); border-radius: var(--r-md); }
-.file__note { font-weight: 600; }
-.file__problems ul { display: grid; gap: var(--s-1); margin-top: var(--s-2); padding-left: var(--s-4); list-style: disc; }
-.file__warnings { display: grid; gap: var(--s-1); padding: var(--s-3) var(--s-4) var(--s-3) var(--s-6); border: 1px solid var(--mod-fill); border-radius: var(--r-md); background: var(--mod-bg); list-style: disc; font-size: var(--fs-sm); }
-.file__actions { display: flex; flex-wrap: wrap; gap: var(--s-3); }
-@media (max-width: 520px) { .file { flex-wrap: wrap; } .file__status { order: 3; } }
-.dropzone h2 { font-size: var(--fs-lg); font-weight: 600; }
-.dropzone .btn { margin-top: var(--s-2); }
-.dropzone.is-over { border-color: var(--brand-dark); background: var(--accent-tint); }
 .textarea--mono { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: var(--fs-sm); line-height: 1.6; min-height: 180px; white-space: pre; overflow: auto; }
-.import__actions { display: flex; flex-wrap: wrap; gap: var(--s-3); margin-top: var(--s-4); }
 .table-wrap--scroll { max-height: 380px; overflow: auto; }
 .table .num { width: 64px; color: var(--muted); }
 .badge--wrap { white-space: normal; text-align: left; height: auto; padding-block: 3px; line-height: 1.4; }
-.import__example { margin: 0; padding: var(--s-3) var(--s-4); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--tint); font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: var(--fs-sm); line-height: 1.7; overflow-x: auto; white-space: pre; }
-.import__actions .btn--sm { min-height: 36px; }
-.import__hint { margin-top: var(--s-3); color: var(--muted); font-size: var(--fs-sm); }
-.import__after { margin-top: var(--s-4); }
-.import__after:empty { display: none; }
-.import__after h3 { font-size: var(--fs-lg); font-weight: 600; }
-.import__after-list { display: grid; gap: var(--s-2); margin-top: var(--s-3); padding-left: var(--s-4); list-style: disc; }
-.import__summary { margin-top: var(--s-3); color: var(--muted); font-size: var(--fs-md); }
-.import__summary strong { color: var(--ink); }
-.import__rules { display: grid; gap: var(--s-3); margin-top: var(--s-3); padding-left: var(--s-5); list-style: decimal; color: var(--muted); font-size: var(--fs-md); }
-.import__rules li::marker { color: var(--brand-dark); font-weight: 600; }
 .banner ul { display: grid; gap: var(--s-1); padding-left: var(--s-4); list-style: disc; }
-@media (max-width: 1099px) {
-  .import { grid-template-columns: minmax(0, 1fr); }
-  .import__row { grid-template-columns: minmax(0, 1fr); }
-}
 @media (max-width: 699px) {
-  .import .table th, .import .table td { padding: 8px var(--s-2); }
-  .import .table .num { width: 36px; text-align: center; }
   .badge--wrap { border-radius: var(--r-md); }
 }
 
@@ -379,7 +329,6 @@
   .search { max-width: none; flex-basis: 100%; }
   .menu__panel--right { right: auto; left: 0; transform-origin: top left; }
 }
-/* Between 1100 and 1299 px the two cards stay side by side; the row gets a little tighter. */
 @media (min-width: 1100px) and (max-width: 1299px) {
   .dash { grid-template-columns: minmax(0, 1fr) 300px; }
   .focus__item .score { min-width: 0; }
@@ -761,3 +710,35 @@ a.house { color: inherit; text-decoration: none; }
 .result, .result > *, .demo-body, .demo-body > * { min-width: 0; }
 .result__details .table-wrap { max-width: 100%; overflow-x: auto; }
 .result__details summary { display: list-item; list-style-position: inside; }
+
+/* ---------- the SYNTHETIC mark, on every officer page ---------- */
+.data-label { margin: 0; padding: var(--s-2) var(--s-4); border: 1px solid var(--mod-fill); border-radius: var(--r-md); background: var(--mod-bg); font-size: var(--fs-sm); font-weight: 600; }
+
+/* keeps visually hidden elements inside the scrolling card, so the window itself never scrolls */
+.main { position: relative; }
+
+/* ---------- case import ---------- */
+.import { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--s-4); align-items: start; }
+.import__main { display: grid; gap: var(--s-4); min-width: 0; align-content: start; }
+.dropzone { display: grid; justify-items: center; gap: var(--s-2); padding: var(--s-6) var(--s-4); border: 1px dashed var(--line-strong); border-radius: var(--r-md); text-align: center; }
+.dropzone h2, .import__result h2 { font-size: var(--fs-lg); font-weight: 600; }
+.dropzone.is-over { border-color: var(--brand-dark); background: var(--accent-tint); }
+.file__icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--r-md); background: var(--accent-tint); color: var(--brand-dark); }
+.file__icon svg { width: 22px; height: 22px; }
+.file__name { font-weight: 600; overflow-wrap: anywhere; }
+.import__label { max-width: 420px; }
+.import__result { display: grid; gap: var(--s-3); min-width: 0; }
+.import__result:empty { display: none; }
+.import__result h3 { font-size: var(--fs-md); font-weight: 600; }
+.file__warnings { display: grid; gap: var(--s-1); padding: var(--s-3) var(--s-4) var(--s-3) var(--s-6); border: 1px solid var(--line); border-radius: var(--r-md); list-style: disc; overflow-wrap: anywhere; }
+.import__facts { display: grid; border: 1px solid var(--line); border-radius: var(--r-md); }
+.import__facts > div { display: flex; justify-content: space-between; gap: var(--s-4); padding: var(--s-2) var(--s-4); border-bottom: 1px solid var(--line); }
+.import__facts > div:last-child { border-bottom: 0; }
+.import__facts dt { color: var(--muted); }
+.import__facts dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.import__table { max-height: 320px; overflow: auto; }
+.import__actions { display: flex; flex-wrap: wrap; gap: var(--s-3); }
+.import__example { margin: var(--s-3) 0 0; padding: var(--s-3) var(--s-4); overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--tint); font-size: var(--fs-sm); }
+@media (max-width: 900px) { .import { grid-template-columns: minmax(0, 1fr); } }
+.import .list { margin-top: var(--s-3); }
+.import .list__title, .import .list__sub { white-space: normal; overflow-wrap: anywhere; }

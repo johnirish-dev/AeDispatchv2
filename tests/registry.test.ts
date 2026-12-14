@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { listBarangays, loadBarangays, syncBarangays } from "../src/registry/barangays";
 import { readTable } from "../src/registry/files";
 import { NameMapper, TownNames, UnmappedNamesError, loadAliases, nameKey } from "../src/registry/names";
+import { PUROK_COUNTS_FILE, loadPurokCounts } from "../src/registry/puroks";
 import { loadTowns, townOf } from "../src/registry/towns";
 import { WeekCalendar, checkCalendar } from "../src/registry/weekCalendar";
 import { emptyDb } from "./helpers";
@@ -170,5 +171,22 @@ describe("week calendar (PROVISIONAL)", () => {
     expect(() => checkCalendar([a, c])).toThrow(/gap or overlap/);
     expect(() => checkCalendar([a, { ...b, end: c.end }])).toThrow(/not 7 days/);
     expect(() => checkCalendar([a, { ...b, label: a.label }])).toThrow(/twice/);
+  });
+});
+
+describe("the purok counts", () => {
+  it("lists every barangay once and loads", () => {
+    const codes = loadBarangays().map((b) => b.psgc);
+    expect(readTable(PUROK_COUNTS_FILE, ["psgc", "name", "purok_count", "source"]).map((r) => r.psgc)).toEqual(codes);
+    expect([...loadPurokCounts().keys()].every((p) => codes.includes(p))).toBe(true);
+  });
+
+  it("takes a count only with its source", () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "puroks-")), "barangay_puroks.csv");
+    const read = (row: string) => (fs.writeFileSync(file, `psgc,name,purok_count,source\n${row}\n`), loadPurokCounts(file));
+    expect([...read("0500503001,Alcala,7,barangay office")]).toEqual([["0500503001", 7]]);
+    for (const bad of ["0500503001,Alcala,7,", "0500503001,Alcala,,office", "0500503001,Alcala,0,office"]) {
+      expect(() => read(bad)).toThrow(/problem/);
+    }
   });
 });

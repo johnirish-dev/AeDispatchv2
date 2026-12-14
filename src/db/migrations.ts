@@ -228,6 +228,15 @@ ALTER TABLE score ADD COLUMN by_total INTEGER NOT NULL DEFAULT 0 CHECK (by_total
 ALTER TABLE score_missing ADD COLUMN by_total INTEGER NOT NULL DEFAULT 0 CHECK (by_total IN (0, 1));
 `;
 
+// Clusters confirmed by counting cases against the number of puroks, and each barangay's cases in the
+// window (null in runs stored before this), which orders clusters that have no score.
+const CLUSTER_COUNT = `
+ALTER TABLE score ADD COLUMN by_count INTEGER NOT NULL DEFAULT 0 CHECK (by_count IN (0, 1));
+ALTER TABLE score_missing ADD COLUMN by_count INTEGER NOT NULL DEFAULT 0 CHECK (by_count IN (0, 1));
+ALTER TABLE score ADD COLUMN window_total INTEGER CHECK (window_total >= 0);
+ALTER TABLE score_missing ADD COLUMN window_total INTEGER CHECK (window_total >= 0);
+`;
+
 export const MIGRATIONS: Migration[] = [
   { name: "001_staff", sql: STAFF },
   { name: "002_registry", sql: REGISTRY },
@@ -240,4 +249,5 @@ export const MIGRATIONS: Migration[] = [
   { name: "009_run_inputs", sql: RUN_INPUTS },
   { name: "010_possible_cluster", sql: POSSIBLE_CLUSTER },
   { name: "011_cluster_basis", sql: CLUSTER_BASIS },
+  { name: "012_cluster_count", sql: CLUSTER_COUNT },
 ];

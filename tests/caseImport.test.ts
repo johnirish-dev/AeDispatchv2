@@ -71,7 +71,11 @@ describe("storing a case file", () => {
     expect(check.warnings.join()).toMatch(/would become 0/);
     expect(current(db)).toEqual([{ name: "Alcala", cases: 2 }, { name: "Alobo", cases: 1 }]); // checking stores nothing
 
-    importCases(db, officer, correction, "SYNTHETIC");
+    // the server side refuses to set a stored count to 0 until that exact list is confirmed
+    expect(check.zeroedList).toEqual([{ psgc: "0500503002", name: "Alobo", week: "2026-W45", cases: 1 }]);
+    expect(() => importCases(db, officer, correction, "SYNTHETIC")).toThrow(/would become 0/);
+    expect(() => importCases(db, officer, correction, "SYNTHETIC", { confirmZero: "something else" })).toThrow(/would become 0/);
+    importCases(db, officer, correction, "SYNTHETIC", { confirmZero: check.zeroKey });
     expect(current(db)).toEqual([{ name: "Alcala", cases: 5 }]);
     expect(count(db, "case_week")).toBe(108);
     expect(count(db, "case_import")).toBe(2);
@@ -151,7 +155,7 @@ describe("the label and the other towns of a file", () => {
   it("takes the label from the file or as given, never assumed", () => {
     expect(fileLabel("week,barangay,cases,data_label\n2026-W45,Alcala,1,SYNTHETIC\n")).toBe("SYNTHETIC");
     expect(fileLabel("week,barangay,cases\n", "REAL")).toBe("REAL");
-    expect(() => fileLabel("week,barangay,cases\n2026-W45,Alcala,1\n")).toThrow(/--label/);
+    expect(() => fileLabel("week,barangay,cases\n2026-W45,Alcala,1\n")).toThrow(/REAL or SYNTHETIC/);
     expect(() => fileLabel("week,barangay,cases,data_label\n2026-W45,Alcala,1,SYNTHETIC\n", "REAL")).toThrow(/says SYNTHETIC/);
   });
 

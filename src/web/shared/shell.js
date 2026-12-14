@@ -95,15 +95,16 @@ export async function mountShell({ active }) {
 
   const link = (item) =>
     h("a", { href: item.href, title: item.label, "aria-current": item.key === active ? "page" : null }, icon(item.key), h("span", { class: "nav__label" }, item.label));
-  const group = (title, items) => h("div", { class: "nav-group" }, h("p", { class: "nav-group__title" }, title), ...items.map(link));
+  const group = (title, items) => items.length === 0 ? null : h("div", { class: "nav-group" }, h("p", { class: "nav-group__title" }, title), ...items.map(link));
 
   // ---- the foot: who is signed in, and Sign out below it ----
   const avatar = h("span", { class: "avatar", "aria-hidden": "true" }, "…");
   const name = h("strong", {}, " ");
+  const office = h("span", {}, t.office(""));
   const foot = h(
     "div",
     { class: "sidebar__foot" },
-    h("div", { class: "profile", title: t.office }, avatar, h("div", { class: "profile__who" }, name, h("span", {}, t.office))),
+    h("div", { class: "profile" }, avatar, h("div", { class: "profile__who" }, name, office)),
     h("button", { class: "signout", type: "button", title: strings.common.signOut, onclick: signOut }, icon("signout"), h("span", { class: "nav__label" }, strings.common.signOut)),
   );
 
@@ -122,4 +123,8 @@ export async function mountShell({ active }) {
   const me = await get("/api/auth/me");
   avatar.textContent = initials(me.user.displayName);
   name.textContent = me.user.displayName;
+  office.textContent = t.office(me.town.name);
+  // on every officer page, so no screenshot of made-up numbers passes for real ones
+  if (me.dataLabel === "SYNTHETIC") document.querySelector(".content").prepend(h("p", { class: "data-label" }, t.synthetic));
+  return me;
 }

@@ -119,18 +119,21 @@ def build() -> dict:
         rows = rows[rows["town_psgc"] == DARAGA].sort_values("psgc")
         daraga = SimpleNamespace(barangay_weeks=data.barangay_weeks, purok_weeks=data.purok_weeks)
         codes = list(rows["psgc"])
-        panel = case_panel(daraga, calendar, codes, DELAY)
+        # made-up purok counts: 4 cases cannot fit the first one's 1 purok, and can fit the other's 5
+        purok_counts = {codes[0]: 5, codes[3]: 1}
+        panel = case_panel(daraga, calendar, codes, DELAY, purok_counts)
         probabilities = [predict(document, row) for row in rows[document["features"]].to_dict("records")]
         levels = level_of(np.array(probabilities), bounds)
         expected = []
         for i, (code, row) in enumerate(zip(codes, rows[document["features"]].to_dict("records"))):
             cluster = bool(panel["active"][origin, i])
+            possible = bool(panel["possible"][origin, i])
             expected.append({
                 "psgc": code, "features": {k: float(v) for k, v in row.items()}, "neighbours": int(rows["neighbour_count"].iloc[i]),
                 "probability": probabilities[i], "level": int(levels[i]), "cluster": cluster,
-                "by_total": bool(panel["by_total"][origin, i]),
-                "possible_total": int(panel["total"][origin, i]) if panel["possible"][origin, i] else None,
-                "on_list": bool(levels[i] >= tier1_from or cluster),
+                "by_total": bool(panel["by_total"][origin, i]), "by_count": bool(panel["by_count"][origin, i]),
+                "possible_total": int(panel["total"][origin, i]) if possible else None,
+                "on_list": bool(levels[i] >= tier1_from or cluster or possible),
             })
         variants.append({"title": title, "counts": counts, "expected": expected})
 
@@ -140,6 +143,7 @@ def build() -> dict:
         "weather": [frame.to_dict("records") for frame in series],
         "weekly_weather": [
             {"week": r.week_label, "precip_total_mm": r.precip_total_mm, "tmean_c": r.tmean_c} for r in weekly.itertuples(index=False)],
+        "purok_counts": purok_counts,
         "variants": variants,
     }
 

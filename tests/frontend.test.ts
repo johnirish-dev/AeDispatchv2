@@ -21,7 +21,7 @@ describe("pages are served", () => {
     expect(res.headers.get("location")).toBe("/officer/");
   });
 
-  it.each(["/officer/", "/officer/login.html"])("serves %s as HTML", async (path) => {
+  it.each(["/officer/", "/officer/login.html", "/officer/import.html"])("serves %s as HTML", async (path) => {
     const res = await fetch(`${api.baseUrl}${path}`);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toMatch(/text\/html/);

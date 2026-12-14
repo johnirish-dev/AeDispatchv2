@@ -23,11 +23,36 @@ describe("the cluster rule", () => {
   });
 
   it("uses the barangay total, and says so, only where no purok was ever reported", () => {
-    expect(clusterStatus(total, undefined, 1, 0)).toEqual({ count: 4, total: 4, confirmed: true, possible: false, byTotal: true });
+    expect(clusterStatus(total, undefined, 1, 0)).toEqual({ count: 4, total: 4, confirmed: true, possible: false, byTotal: true, byCount: false });
     expect(clusterStatus(total, undefined, 3, 2)).toMatchObject({ count: 4, byTotal: true }); // the latest known week is 1
     // a first purok report in week 6 says nothing about the weeks before it
     const later = new Map([["1", new Map([[6, 1]])]]);
     expect(clusterStatus(total, later, 4, 0)).toMatchObject({ confirmed: true, byTotal: true });
     expect(clusterStatus(total, later, 8, 0)).toMatchObject({ confirmed: false, byTotal: false });
+  });
+});
+
+describe("confirming by count", () => {
+  /** Reported puroks in week 0; then `before` and `last` cases in weeks 3 and 4, without a purok
+   *  (week 3 as 2 cases recorded in one purok when `recordedTwo`). */
+  function at(last: number, before: number, registered: number | undefined, named = 1, recordedTwo = false) {
+    const cases = new Map([[3, recordedTwo ? 2 : before], [4, last]]);
+    const puroks = new Map(Array.from({ length: named }, (_, i) => [String(i), new Map([[0, 0]])]));
+    if (recordedTwo) puroks.get("0")!.set(3, 2);
+    const s = clusterStatus(cases, puroks, 4, 0, registered);
+    return [s.count, s.confirmed, s.possible, s.byCount, s.byTotal];
+  }
+
+  it("confirms only where the cases cannot fit the puroks at 2 each", () => {
+    expect(at(3, 4, 3)).toEqual([7, true, false, true, false]); // 7 cases, 3 puroks: one has 3 or more
+    expect(at(3, 3, 3)).toEqual([0, false, true, false, false]); // 6 fit
+    expect(at(5, 0, 3, 1, true)).toEqual([7, true, false, true, false]); // 2 recorded, 5 more
+    expect(at(4, 0, 3, 1, true)).toEqual([2, false, true, false, false]);
+    expect(at(3, 0, 1)).toEqual([3, true, false, true, false]);
+  });
+
+  it("leaves it possible where the number of puroks is unknown or plainly wrong", () => {
+    expect(at(3, 4, undefined)).toEqual([0, false, true, false, false]);
+    expect(at(3, 4, 3, 4)).toEqual([0, false, true, false, false]); // four names used, three registered
   });
 });

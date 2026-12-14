@@ -18,9 +18,9 @@ export function setBearerToken(token) {
   bearer = token;
 }
 
-export async function api(path, { method = "GET", body } = {}) {
+export async function api(path, { method = "GET", body, type } = {}) {
   const headers = { Accept: "application/json" };
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (body !== undefined) headers["Content-Type"] = type ?? "application/json";
   if (bearer) headers.Authorization = `Bearer ${bearer}`;
   let res;
   try {
@@ -28,7 +28,7 @@ export async function api(path, { method = "GET", body } = {}) {
       method,
       headers,
       credentials: "same-origin",
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : type ? body : JSON.stringify(body),
     });
   } catch {
     throw new ApiError(0, "Could not reach the server. Check your connection and try again.");
@@ -45,4 +45,6 @@ export async function api(path, { method = "GET", body } = {}) {
 export const get = (path) => api(path);
 export const post = (path, body = {}) => api(path, { method: "POST", body });
 export const put = (path, body = {}) => api(path, { method: "PUT", body });
+/** A file as it is, for the case import. */
+export const postCsv = (path, text) => api(path, { method: "POST", body: text, type: "text/csv" });
 export const del = (path) => api(path, { method: "DELETE" });

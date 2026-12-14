@@ -29,7 +29,7 @@ run(async () => {
   if (check.zeroed && options["zero-missing"] !== "yes") {
     throw new Error("Nothing was imported. To set those counts to 0, add --zero-missing yes.");
   }
-  importCases(db, officer, { name: path.basename(target), text }, label);
+  importCases(db, officer, { name: path.basename(target), text }, label, { confirmZero: check.zeroKey });
   console.log("Imported.");
   await refresh(db, (line) => console.log(line));
 });

@@ -67,12 +67,13 @@ describe("the same results as the Python reference", () => {
         const p = probability(model, row.features);
         expect(p).toBeCloseTo(want.probability, 9);
         expect(levelOf(model, p)).toBe(want.level);
-        const status = clusterStatus(cases.get(want.psgc)!, puroks.get(want.psgc), origin, fixture.reporting_delay_weeks);
+        const status = clusterStatus(cases.get(want.psgc)!, puroks.get(want.psgc), origin, fixture.reporting_delay_weeks, fixture.purok_counts[want.psgc]);
         const cluster = status.confirmed;
         expect(cluster, want.psgc).toBe(want.cluster);
         expect(status.possible ? status.total : null, want.psgc).toBe(want.possible_total);
         expect(status.byTotal, want.psgc).toBe(want.by_total);
-        expect(cluster || levelOf(model, p)! >= tier1Level(model)).toBe(want.on_list);
+        expect(status.byCount, want.psgc).toBe(want.by_count);
+        expect(cluster || status.possible || levelOf(model, p)! >= tier1Level(model)).toBe(want.on_list);
       }
     });
   }
@@ -86,6 +87,8 @@ const stored: StoredWeather = {
   series: new Map([["main", series[0]], ["south", series[1]]]),
 };
 const NOW = new Date("2026-05-27T02:00:00Z"); // a day of 2026-W22
+/** No purok counts unless a test gives them: the registry file is filled in by hand. */
+const AT_NOW = { now: NOW, stored, purokCounts: new Map<string, number>() };
 
 function setup() {
   const db = emptyDb();
@@ -113,14 +116,17 @@ describe("scoring a town", () => {
   it("scores the last case week plus the delay, stores the inputs and builds the queue", () => {
     const { db, officer } = setup();
     importCases(db, officer, { name: "a.csv", text: csv(DARAGA) }, "SYNTHETIC");
-    const result = scoreTown(db, DARAGA, { now: NOW, stored });
+    const result = scoreTown(db, DARAGA, AT_NOW);
     expect(result).toMatchObject({ status: "scored", week: "2026-W22", casesTo: "2026-W20" });
     const queue = queueFor(db, DARAGA)!;
     expect(queue.ranked).toHaveLength(54);
     expect(queue.ranked.map((r) => r.probability)).toEqual([...queue.ranked.map((r) => r.probability!)].sort((a, b) => b - a));
     // confirmed and possible clusters in one list, by priority, each marked; nothing is capped
     expect(queue.clusters.map((r) => r.psgc).sort()).toEqual(["0500503001", "0500503003", "0500503004"]);
-    expect(queue.clusters.map((r) => r.probability)).toEqual(queue.clusters.map((r) => r.probability!).sort((a, b) => b - a));
+    expect(queue.clusters[0].psgc).toBe("0500503003"); // the confirmed one first, whatever the others score
+    const rest = queue.clusters.slice(1).map((r) => r.probability!);
+    expect(rest).toEqual([...rest].sort((a, b) => b - a));
+    expect(queue.clusters.map((r) => r.psgc).every((p) => queue.tier1.some((r) => r.psgc === p))).toBe(true); // possible ones too
     expect(queue.clusters.filter((r) => r.cluster).map((r) => r.psgc)).toEqual(["0500503003"]);
     expect(queue.clusters.find((r) => r.cluster)!.clusterByTotal).toBe(true); // it never reported puroks
     // puroks one week and only a total the next, or puroks long before: no confirmed cluster, so no team visit
@@ -128,17 +134,28 @@ describe("scoring a town", () => {
     expect(queue.tier1.length).toBeGreaterThanOrEqual(queue.clusters.filter((r) => r.cluster).length);
     expect(queue).not.toHaveProperty("teamVisitsPerWeekMax");
     expect(count(db, "score_run_import")).toBe(1);
-    expect(scoreTown(db, DARAGA, { now: NOW, stored }).status).toBe("unchanged");
+    expect(scoreTown(db, DARAGA, AT_NOW).status).toBe("unchanged");
     expect(count(db, "score_run")).toBe(1);
+  });
+
+  it("confirms by count where a purok count is registered, and scores again when one is filled", () => {
+    const { db, officer } = setup();
+    importCases(db, officer, { name: "a.csv", text: csv(DARAGA) }, "SYNTHETIC");
+    scoreTown(db, DARAGA, AT_NOW);
+    const purokCounts = new Map([["0500503004", 1]]); // 4 cases cannot fit 1 purok
+    expect(scoreTown(db, DARAGA, { ...AT_NOW, purokCounts }).status).toBe("scored");
+    const row = queueFor(db, DARAGA)!.clusters.find((r) => r.psgc === "0500503004")!;
+    expect(row).toMatchObject({ cluster: true, clusterByCount: true, clusterByTotal: false, possibleTotal: null, total: 4 });
+    expect(scoreTown(db, DARAGA, { ...AT_NOW, purokCounts }).status).toBe("unchanged");
   });
 
   it("records the other town's import when it feeds the neighbour counts, and keeps earlier runs", () => {
     const { db, officer } = setup();
     importCases(db, officer, { name: "a.csv", text: csv(DARAGA) }, "SYNTHETIC");
-    scoreTown(db, DARAGA, { now: NOW, stored });
+    scoreTown(db, DARAGA, AT_NOW);
     const other = { id: addOfficer(db, { username: "ana", town: "City of Legazpi", password: "a long password" }), townPsgc: LEGAZPI };
     importCases(db, other, { name: "b.csv", text: csv(LEGAZPI) }, "SYNTHETIC");
-    expect(scoreTown(db, DARAGA, { now: NOW, stored }).status).toBe("scored");
+    expect(scoreTown(db, DARAGA, AT_NOW).status).toBe("scored");
     expect(count(db, "score_run")).toBe(2);
     expect(count(db, "score_run_import")).toBe(3);
   });
@@ -146,14 +163,14 @@ describe("scoring a town", () => {
   it("marks who is new on the list since the week before", () => {
     const { db, officer } = setup();
     importCases(db, officer, { name: "a.csv", text: csv(DARAGA) }, "SYNTHETIC");
-    scoreTown(db, DARAGA, { now: NOW, stored, week: "2026-W21" }); // the week before, as stored
+    scoreTown(db, DARAGA, { ...AT_NOW, week: "2026-W21" }); // the week before, as stored
     const before = new Set(queueFor(db, DARAGA)!.tier1.map((r) => r.psgc));
-    scoreTown(db, DARAGA, { now: NOW, stored });
+    scoreTown(db, DARAGA, AT_NOW);
     for (const r of queueFor(db, DARAGA)!.tier1) expect(r.newThisWeek).toBe(!before.has(r.psgc));
 
     const fresh = setup(); // no earlier run: worked out from the data, with the same answer
     importCases(fresh.db, fresh.officer, { name: "a.csv", text: csv(DARAGA) }, "SYNTHETIC");
-    scoreTown(fresh.db, DARAGA, { now: NOW, stored });
+    scoreTown(fresh.db, DARAGA, AT_NOW);
     expect(queueFor(fresh.db, DARAGA)!.tier1.map((r) => r.newThisWeek)).toEqual(queueFor(db, DARAGA)!.tier1.map((r) => r.newThisWeek));
   });
 
@@ -161,18 +178,19 @@ describe("scoring a town", () => {
     const { db, officer } = setup();
     importCases(db, officer, { name: "a.csv", text: csv(DARAGA) }, "SYNTHETIC");
     const short = { ...stored, series: new Map([...stored.series].map(([id, days]) => [id, days.filter((d) => d.date < "2026-05-18")])) };
-    const result = scoreTown(db, DARAGA, { now: NOW, stored: short });
+    const result = scoreTown(db, DARAGA, { ...AT_NOW, stored: short });
     expect(result).toMatchObject({ status: "waiting_for_weather", week: "2026-W22", needs: "2026-W21", weatherTo: "2026-W20" });
     const listed = result.status === "waiting_for_weather" ? result.clusters : [];
     expect(listed.map((c) => [c.psgc, c.confirmed]).sort()).toEqual([["0500503001", false], ["0500503003", true], ["0500503004", false]]);
-    expect(listed.map((c) => c.total)).toEqual(listed.map((c) => c.total).sort((a, b) => b - a));
+    expect(listed[0].psgc).toBe("0500503003"); // confirmed first, though the possible ones have more cases
+    expect(listed.slice(1).map((c) => c.total)).toEqual([4, 4]);
     expect(count(db, "score_run")).toBe(0);
   });
 
   it("lists a barangay it cannot score with the reason, never filling it in", () => {
     const { db, officer } = setup();
     importCases(db, officer, { name: "a.csv", text: csv(DARAGA, "2026-W15") }, "SYNTHETIC"); // only 6 weeks
-    scoreTown(db, DARAGA, { now: NOW, stored });
+    scoreTown(db, DARAGA, AT_NOW);
     const queue = queueFor(db, DARAGA)!;
     expect(queue.ranked).toHaveLength(0);
     expect(queue.notScored).toHaveLength(54);
@@ -183,14 +201,14 @@ describe("scoring a town", () => {
   it("records the last week of cases it used, not the last one imported", () => {
     const { db, officer } = setup();
     importCases(db, officer, { name: "a.csv", text: csv(DARAGA) }, "SYNTHETIC");
-    expect(scoreTown(db, DARAGA, { now: NOW, stored, week: "2026-W21" })).toMatchObject({ casesTo: "2026-W19" });
+    expect(scoreTown(db, DARAGA, { ...AT_NOW, week: "2026-W21" })).toMatchObject({ casesTo: "2026-W19" });
     expect(queueFor(db, DARAGA)!.casesTo).toBe("2026-W19");
   });
 
   it("never looks past the current week", () => {
     const { db, officer } = setup();
     importCases(db, officer, { name: "a.csv", text: csv(DARAGA) }, "SYNTHETIC");
-    expect(scoreTown(db, DARAGA, { now: new Date("2026-05-20T02:00:00Z"), stored }).week).toBe("2026-W21");
-    expect(() => scoreTown(db, DARAGA, { now: NOW, stored, week: "2026-W30" })).toThrow(/not started/);
+    expect(scoreTown(db, DARAGA, { ...AT_NOW, now: new Date("2026-05-20T02:00:00Z") }).week).toBe("2026-W21");
+    expect(() => scoreTown(db, DARAGA, { ...AT_NOW, week: "2026-W30" })).toThrow(/not started/);
   });
 });

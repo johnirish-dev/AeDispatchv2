@@ -175,7 +175,7 @@ def assess(ranked: pd.DataFrame, labels: pd.DataFrame, panels: dict, by_fold: di
                 town_rows = frame[frame["town_psgc"] == t.psgc].sort_values(["origin", "psgc"], kind="stable")
                 data = two_tier_inputs(town_rows, panels[t.psgc])
                 grid = town_rows["level"].to_numpy().reshape(len(data["weeks"]), len(data["codes"]))
-                rule = (grid >= 2) | data["active"]
+                rule = (grid >= 2) | data["active"] | data["possible"]
                 size[t.psgc] = np.array([GROUPS.index(groups[c]) for c in data["codes"]])
                 parts[t.psgc] = tier1_measure(data, town_inputs(town_rows, labels, rule_name), rule, rule[None], size[t.psgc], week_values)
                 if rows_name == "all rows":

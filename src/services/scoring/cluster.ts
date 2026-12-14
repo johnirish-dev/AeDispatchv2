@@ -2,7 +2,9 @@
 // one purok in the two latest known weeks; in the whole barangay only where it has never reported
 // puroks, and then marked as based on the total. Cases of a week that has only a barangay total are
 // never added to a purok: where a barangay that reports puroks could have reached 3 with them, the
-// cluster is only possible. The app lists both kinds for the officer and sends no one.
+// cluster is only possible. Counting confirms it where the barangay's number of puroks is registered:
+// if the cases cannot all fit with no purok above 2, counting those already recorded, one purok has
+// reached 3. The app lists both kinds for the officer and sends no one.
 
 export const CLUSTER_MIN_CASES = 3;
 export const CLUSTER_WEEKS = 2;
@@ -10,9 +12,11 @@ export const CLUSTER_WEEKS = 2;
 export const POSSIBLE_CLUSTER_TEXT = "possible cluster: purok not recorded for some cases";
 /** Shown with every cluster confirmed on the barangay total, on every screen and in the group-chat message. */
 export const BY_TOTAL_CLUSTER_TEXT = "based on the barangay total; purok not recorded";
+/** Shown with every cluster confirmed by counting the cases against the number of puroks. */
+export const BY_COUNT_CLUSTER_TEXT = "confirmed by count; purok not recorded";
 
 export interface ClusterStatus {
-  /** The largest purok's recorded cases, or the barangay total where no puroks were ever reported. */
+  /** The largest purok's recorded cases; the barangay total where no puroks were ever reported or it was confirmed by count. */
   count: number;
   /** The barangay's cases in the window. */
   total: number;
@@ -20,6 +24,8 @@ export interface ClusterStatus {
   possible: boolean;
   /** Confirmed on the barangay total, because no purok was ever reported. */
   byTotal: boolean;
+  /** Confirmed by counting: the cases cannot fit the registered puroks without one reaching 3. */
+  byCount: boolean;
 }
 
 /**
@@ -31,6 +37,8 @@ export function clusterStatus(
   puroks: Map<string, Map<number, number>> | undefined,
   origin: number,
   delay: number,
+  /** The barangay's registered number of puroks; undefined where it is not known. */
+  purokCount?: number,
 ): ClusterStatus {
   const weeks = Array.from({ length: CLUSTER_WEEKS }, (_, i) => origin - delay - i);
   const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
@@ -41,7 +49,16 @@ export function clusterStatus(
   const largest = () => Math.max(...[...puroks!.values()].map((byWeek) => sum(recorded.map((w) => byWeek.get(w) ?? 0))));
   const count = recorded.length ? largest() : reported ? 0 : all;
   const unknown = !reported ? 0 : recorded.length ? sum(weeks.filter((w) => !listed.has(w)).map((w) => total.get(w) ?? 0)) : all;
-  const confirmed = count >= CLUSTER_MIN_CASES;
-  const possible = !confirmed && unknown > 0 && count + unknown >= CLUSTER_MIN_CASES;
-  return { count, total: all, confirmed, possible, byTotal: confirmed && !reported };
+  const reachedInOne = count >= CLUSTER_MIN_CASES;
+  const couldReach = !reachedInOne && unknown > 0 && count + unknown >= CLUSTER_MIN_CASES;
+  // A registered number smaller than the purok names already used is wrong, and is not used.
+  const named = [...(puroks?.values() ?? [])].filter((byWeek) => [...byWeek.keys()].some((w) => w <= origin - delay)).length;
+  const byCount = couldReach && purokCount !== undefined && named <= purokCount && all > (CLUSTER_MIN_CASES - 1) * purokCount;
+  return {
+    count: byCount ? all : count, total: all,
+    confirmed: reachedInOne || byCount,
+    possible: couldReach && !byCount,
+    byTotal: reachedInOne && !reported,
+    byCount,
+  };
 }

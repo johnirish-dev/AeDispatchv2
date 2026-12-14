@@ -980,6 +980,10 @@
    "tmean_c": 27.35
   }
  ],
+ "purok_counts": {
+  "0500503001": 5,
+  "0500503004": 1
+ },
  "variants": [
   {
    "title": "the other town reaches the same week",
@@ -3367,8 +3371,9 @@
      "level": 1,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": 4,
-     "on_list": false
+     "on_list": true
     },
     {
      "psgc": "0500503002",
@@ -3391,6 +3396,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3415,6 +3421,7 @@
      "level": 3,
      "cluster": true,
      "by_total": true,
+     "by_count": false,
      "possible_total": null,
      "on_list": true
     },
@@ -3437,10 +3444,11 @@
      "neighbours": 6,
      "probability": 0.04288316255831686,
      "level": 1,
-     "cluster": false,
+     "cluster": true,
      "by_total": false,
-     "possible_total": 4,
-     "on_list": false
+     "by_count": true,
+     "possible_total": null,
+     "on_list": true
     },
     {
      "psgc": "0500503005",
@@ -3463,6 +3471,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3487,6 +3496,7 @@
      "level": 1,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3511,6 +3521,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3535,6 +3546,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3559,6 +3571,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3583,6 +3596,7 @@
      "level": 1,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3607,6 +3621,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3631,6 +3646,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3655,6 +3671,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3679,6 +3696,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3703,6 +3721,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3727,6 +3746,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3751,6 +3771,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3775,6 +3796,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3799,6 +3821,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3823,6 +3846,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3847,6 +3871,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3871,6 +3896,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3895,6 +3921,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3919,6 +3946,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3943,6 +3971,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3967,6 +3996,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -3991,6 +4021,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4015,6 +4046,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4039,6 +4071,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4063,6 +4096,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4087,6 +4121,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4111,6 +4146,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4135,6 +4171,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4159,6 +4196,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4183,6 +4221,7 @@
      "level": 1,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4207,6 +4246,7 @@
      "level": 1,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4231,6 +4271,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4255,6 +4296,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4279,6 +4321,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4303,6 +4346,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4327,6 +4371,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4351,6 +4396,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4375,6 +4421,7 @@
      "level": 1,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4399,6 +4446,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4423,6 +4471,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4447,6 +4496,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4471,6 +4521,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4495,6 +4546,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4519,6 +4571,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4543,6 +4596,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4567,6 +4621,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4591,6 +4646,7 @@
      "level": 1,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4615,6 +4671,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -4639,6 +4696,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     }
@@ -6965,8 +7023,9 @@
      "level": 1,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": 4,
-     "on_list": false
+     "on_list": true
     },
     {
      "psgc": "0500503002",
@@ -6989,6 +7048,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7013,6 +7073,7 @@
      "level": 3,
      "cluster": true,
      "by_total": true,
+     "by_count": false,
      "possible_total": null,
      "on_list": true
     },
@@ -7035,10 +7096,11 @@
      "neighbours": 4,
      "probability": 0.03986500719485286,
      "level": 1,
-     "cluster": false,
+     "cluster": true,
      "by_total": false,
-     "possible_total": 4,
-     "on_list": false
+     "by_count": true,
+     "possible_total": null,
+     "on_list": true
     },
     {
      "psgc": "0500503005",
@@ -7061,6 +7123,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7085,6 +7148,7 @@
      "level": 1,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7109,6 +7173,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7133,6 +7198,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7157,6 +7223,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7181,6 +7248,7 @@
      "level": 1,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7205,6 +7273,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7229,6 +7298,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7253,6 +7323,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7277,6 +7348,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7301,6 +7373,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7325,6 +7398,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7349,6 +7423,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7373,6 +7448,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7397,6 +7473,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7421,6 +7498,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7445,6 +7523,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7469,6 +7548,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7493,6 +7573,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7517,6 +7598,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7541,6 +7623,7 @@
      "level": 1,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7565,6 +7648,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7589,6 +7673,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7613,6 +7698,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7637,6 +7723,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7661,6 +7748,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7685,6 +7773,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7709,6 +7798,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7733,6 +7823,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7757,6 +7848,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7781,6 +7873,7 @@
      "level": 1,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7805,6 +7898,7 @@
      "level": 1,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7829,6 +7923,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7853,6 +7948,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7877,6 +7973,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7901,6 +7998,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7925,6 +8023,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7949,6 +8048,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7973,6 +8073,7 @@
      "level": 1,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -7997,6 +8098,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -8021,6 +8123,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -8045,6 +8148,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -8069,6 +8173,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -8093,6 +8198,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -8117,6 +8223,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -8141,6 +8248,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -8165,6 +8273,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -8189,6 +8298,7 @@
      "level": 1,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -8213,6 +8323,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     },
@@ -8237,6 +8348,7 @@
      "level": 0,
      "cluster": false,
      "by_total": false,
+     "by_count": false,
      "possible_total": null,
      "on_list": false
     }
