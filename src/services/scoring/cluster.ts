@@ -2,7 +2,7 @@
 // one purok in the two latest known weeks; in the whole barangay only where it has never reported
 // puroks, and then marked as based on the total. Cases of a week that has only a barangay total are
 // never added to a purok: where a barangay that reports puroks could have reached 3 with them, the
-// cluster is only possible. Only a confirmed cluster sends the team out.
+// cluster is only possible. The app lists both kinds for the officer and sends no one.
 
 export const CLUSTER_MIN_CASES = 3;
 export const CLUSTER_WEEKS = 2;

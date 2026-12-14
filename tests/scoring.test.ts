@@ -118,12 +118,15 @@ describe("scoring a town", () => {
     const queue = queueFor(db, DARAGA)!;
     expect(queue.ranked).toHaveLength(54);
     expect(queue.ranked.map((r) => r.probability)).toEqual([...queue.ranked.map((r) => r.probability!)].sort((a, b) => b - a));
-    expect(queue.tier2.map((r) => r.psgc)).toEqual(["0500503003"]);
-    expect(queue.tier2[0].clusterByTotal).toBe(true); // it never reported puroks
+    // confirmed and possible clusters in one list, by priority, each marked; nothing is capped
+    expect(queue.clusters.map((r) => r.psgc).sort()).toEqual(["0500503001", "0500503003", "0500503004"]);
+    expect(queue.clusters.map((r) => r.probability)).toEqual(queue.clusters.map((r) => r.probability!).sort((a, b) => b - a));
+    expect(queue.clusters.filter((r) => r.cluster).map((r) => r.psgc)).toEqual(["0500503003"]);
+    expect(queue.clusters.find((r) => r.cluster)!.clusterByTotal).toBe(true); // it never reported puroks
     // puroks one week and only a total the next, or puroks long before: no confirmed cluster, so no team visit
-    expect(queue.possible.map((r) => [r.psgc, r.possibleTotal]).sort()).toEqual([["0500503001", 4], ["0500503004", 4]]);
-    expect(queue.tier1.length).toBeGreaterThanOrEqual(queue.tier2.length);
-    expect(queue.teamVisitsPerWeekMax).toBeGreaterThan(0);
+    expect(queue.clusters.filter((r) => !r.cluster).map((r) => [r.psgc, r.possibleTotal]).sort()).toEqual([["0500503001", 4], ["0500503004", 4]]);
+    expect(queue.tier1.length).toBeGreaterThanOrEqual(queue.clusters.filter((r) => r.cluster).length);
+    expect(queue).not.toHaveProperty("teamVisitsPerWeekMax");
     expect(count(db, "score_run_import")).toBe(1);
     expect(scoreTown(db, DARAGA, { now: NOW, stored }).status).toBe("unchanged");
     expect(count(db, "score_run")).toBe(1);
@@ -160,8 +163,9 @@ describe("scoring a town", () => {
     const short = { ...stored, series: new Map([...stored.series].map(([id, days]) => [id, days.filter((d) => d.date < "2026-05-18")])) };
     const result = scoreTown(db, DARAGA, { now: NOW, stored: short });
     expect(result).toMatchObject({ status: "waiting_for_weather", week: "2026-W22", needs: "2026-W21", weatherTo: "2026-W20" });
-    expect(result.status === "waiting_for_weather" && result.clusters.map((c) => c.psgc)).toEqual(["0500503003"]);
-    expect(result.status === "waiting_for_weather" && result.possible.map((c) => c.psgc)).toEqual(["0500503001", "0500503004"]);
+    const listed = result.status === "waiting_for_weather" ? result.clusters : [];
+    expect(listed.map((c) => [c.psgc, c.confirmed]).sort()).toEqual([["0500503001", false], ["0500503003", true], ["0500503004", false]]);
+    expect(listed.map((c) => c.total)).toEqual(listed.map((c) => c.total).sort((a, b) => b - a));
     expect(count(db, "score_run")).toBe(0);
   });
 
@@ -173,7 +177,7 @@ describe("scoring a town", () => {
     expect(queue.ranked).toHaveLength(0);
     expect(queue.notScored).toHaveLength(54);
     expect(queue.notScored.every((r) => r.reason.includes("fewer than 8 weeks"))).toBe(true);
-    expect(queue.tier2.length).toBeGreaterThan(0); // an open cluster is still shown
+    expect(queue.clusters.length).toBeGreaterThan(0); // a cluster is still shown
   });
 
   it("records the last week of cases it used, not the last one imported", () => {

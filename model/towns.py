@@ -35,7 +35,7 @@ class Town:
     expected_source: str
     boundary_file: str
     boundary_sha256: str
-    team_visits_per_week_max: int | None  # most barangays the health office team can visit in a week (Tier 2); a ceiling
+    team_visits_per_week_max: int | None  # Tier 2 visit ceiling, for the replay evaluation only (the app caps nothing)
     neighbour_tolerance_m: float | None = None  # computed by model.build_adjacency from the town's outlines
     team_visits_status: str = ""  # how far the ceiling can be trusted; empty only where there is none
 

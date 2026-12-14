@@ -11,7 +11,7 @@ import { database, parseArgs, run } from "./common";
 
 const line = (r: QueueRow, i: number) =>
   `${String(i + 1).padStart(3)}. ${r.name.padEnd(34)} ${r.probability === null ? "not scored" : r.probability.toFixed(4)}  ` +
-  `${r.level === null ? "" : LEVELS[r.level]}${r.cluster ? "  cluster" : ""}${r.clusterByTotal ? ` (${BY_TOTAL_CLUSTER_TEXT})` : ""}${r.newThisWeek ? "  new this week" : ""}`;
+  `${r.level === null ? "" : LEVELS[r.level]}${r.cluster ? "  confirmed cluster" : ""}${r.clusterByTotal ? ` (${BY_TOTAL_CLUSTER_TEXT})` : ""}${r.possibleTotal === null ? "" : `  ${POSSIBLE_CLUSTER_TEXT} (barangay total ${r.possibleTotal})`}${r.newThisWeek ? "  new this week" : ""}`;
 
 run(async () => {
   const { options } = parseArgs(process.argv.slice(2));
@@ -23,8 +23,11 @@ run(async () => {
   if (result.status === "waiting_for_weather") {
     const names = new Map(listBarangays(db).map((b) => [b.psgc, b.name]));
     console.log(`${result.week} was not scored: it needs weather up to ${result.needs}, and it is stored up to ${result.weatherTo}.`);
-    for (const c of result.clusters) console.log(`Open cluster: ${names.get(c.psgc)} (${c.count} cases${c.byTotal ? `; ${BY_TOTAL_CLUSTER_TEXT}` : ""})`);
-    for (const c of result.possible) console.log(`${names.get(c.psgc)}: ${POSSIBLE_CLUSTER_TEXT} (barangay total ${c.total})`);
+    for (const c of result.clusters) {
+      console.log(c.confirmed
+        ? `${names.get(c.psgc)}: confirmed cluster (${c.count} cases${c.byTotal ? `; ${BY_TOTAL_CLUSTER_TEXT}` : ""})`
+        : `${names.get(c.psgc)}: ${POSSIBLE_CLUSTER_TEXT} (barangay total ${c.total})`);
+    }
     console.log(`Cases up to ${result.casesTo}. Earlier scores are kept.`);
     return;
   }
@@ -34,10 +37,8 @@ run(async () => {
   if (queue.week !== result.week) console.log(`A later week (${queue.week}) is already stored; the list below is for it.`);
   console.log(`\nTier 1 (${queue.tier1.length}):`);
   queue.tier1.forEach((r, i) => console.log(line(r, i)));
-  console.log(`\nTier 2, open clusters (${queue.tier2.length}; the team can visit up to ${queue.teamVisitsPerWeekMax ?? "?"} a week):`);
-  queue.tier2.forEach((r, i) => console.log(line(r, i)));
-  if (queue.possible.length) console.log("");
-  for (const r of queue.possible) console.log(`${r.name}: ${POSSIBLE_CLUSTER_TEXT} (barangay total ${r.possibleTotal})`);
+  console.log(`\nClusters, confirmed and possible, by priority (${queue.clusters.length}). The officer decides which to visit, if any.`);
+  queue.clusters.forEach((r, i) => console.log(line(r, i)));
   console.log("\nHighest ten:");
   queue.ranked.slice(0, 10).forEach((r, i) => console.log(line(r, i)));
   if (queue.notScored.length) console.log(`\nNot scored: ${queue.notScored.length} (${queue.notScored[0].reason})`);

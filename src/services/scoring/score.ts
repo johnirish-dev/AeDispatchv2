@@ -6,7 +6,6 @@ import { AppError } from "../../errors";
 import { MaxHeap } from "../../algorithms/maxHeap";
 import { loadNeighbours } from "../../registry/adjacency";
 import { listBarangays } from "../../registry/barangays";
-import { loadTowns } from "../../registry/towns";
 import { WeekCalendar } from "../../registry/weekCalendar";
 import { activeModel, ActiveModel } from "../modelInstall";
 import { StoredWeather, loadStoredWeather, townWeather } from "../weather/daily";
@@ -26,8 +25,8 @@ export type ScoreResult =
   | { status: "scored" | "unchanged"; runId: number; week: string; casesTo: string }
   | {
       status: "waiting_for_weather"; week: string; casesTo: string; weatherTo: string; needs: string;
-      clusters: { psgc: string; count: number; byTotal: boolean }[];
-      possible: { psgc: string; total: number }[];
+      /** Confirmed and possible together, most cases first (there is no score to order them by). */
+      clusters: { psgc: string; confirmed: boolean; count: number; total: number; byTotal: boolean }[];
     };
 
 interface CaseData {
@@ -71,7 +70,7 @@ function evaluate(c: Context, origin: number) {
       const p = row ? probability(c.model.model, row.features) : null;
       const level = p === null ? null : levelOf(c.model.model, p);
       return {
-        psgc: b.psgc, probability: p, level, cluster, count, possibleTotal: possible ? total : null, byTotal, row, reason: features.missing.get(b.psgc) ?? "",
+        psgc: b.psgc, probability: p, level, cluster, count, possibleTotal: possible ? total : null, byTotal, total, row, reason: features.missing.get(b.psgc) ?? "",
         onList: cluster || (level !== null && level >= tier1Level(c.model.model)),
       };
     });
@@ -115,13 +114,17 @@ export function scoreTown(db: Db, townPsgc: string, options: ScoreOptions = {}):
   if (!weatherFeatures(weather, origin)) {
     // no run is stored, so the last scores stay; clusters need no weather and are still reported
     const complete = [...weather.rain.keys()];
-    const found = evaluate(context, origin);
+    const found = new Map(evaluate(context, origin).filter((r) => r.cluster || r.possibleTotal !== null).map((r) => [r.psgc, r]));
+    const heap = new MaxHeap();
+    heap.build([...found.values()].map((r) => ({ id: r.psgc, score: r.total })));
     return {
       status: "waiting_for_weather", week, casesTo,
       weatherTo: complete.length ? calendar.weeks[Math.max(...complete)].label : "none",
       needs: calendar.weeks[origin - WEATHER_DELAY].label,
-      clusters: found.filter((r) => r.cluster).map((r) => ({ psgc: r.psgc, count: r.count, byTotal: r.byTotal })),
-      possible: found.flatMap((r) => (r.possibleTotal === null ? [] : [{ psgc: r.psgc, total: r.possibleTotal }])),
+      clusters: heap.topK(heap.size).map((e) => {
+        const r = found.get(String(e.id))!;
+        return { psgc: r.psgc, confirmed: r.cluster, count: r.count, total: r.total, byTotal: r.byTotal };
+      }),
     };
   }
 
@@ -180,13 +183,12 @@ export interface Queue {
   ranked: QueueRow[];
   /** Model at or above the cut-off, or an open cluster; not capped. */
   tier1: QueueRow[];
-  /** Open clusters, for the health office team, in the order to visit. */
-  tier2: QueueRow[];
-  /** Possible clusters: shown to the officer, not sent to the team. */
-  possible: QueueRow[];
+  /**
+   * Confirmed and possible clusters together, highest priority first; `cluster` says which. The app
+   * assigns and caps no team visits: the officer decides which to visit, and whether to at all.
+   */
+  clusters: QueueRow[];
   notScored: QueueRow[];
-  /** The most barangays the team can visit in a week; null if not known. A ceiling, not a target. */
-  teamVisitsPerWeekMax: number | null;
 }
 
 /** The latest week's latest run of the town, or nothing if it was never scored. */
@@ -202,9 +204,9 @@ export function queueFor(db: Db, townPsgc: string): Queue | undefined {
      SELECT m.psgc, b.name, NULL, NULL, m.cluster, m.cluster, m.new_this_week, m.reason, m.possible_total, m.by_total FROM score_missing m JOIN barangay b ON b.psgc = m.psgc WHERE m.run_id = ?`,
   ).all(run.id, run.id) as Stored[];
 
-  // Max Heap: highest probability first, equal ones by code. A cluster without a score goes to the front.
+  // Max Heap: highest probability first, equal ones by code. A confirmed or possible cluster without a score goes to the front.
   const heap = new MaxHeap();
-  heap.build(rows.map((r) => ({ id: r.psgc, score: r.probability ?? (r.cluster ? 2 : -1) })));
+  heap.build(rows.map((r) => ({ id: r.psgc, score: r.probability ?? (r.cluster || r.possible_total !== null ? 2 : -1) })));
   const by = new Map(rows.map((r) => [r.psgc, r]));
   const ordered = heap.topK(heap.size).map((e) => by.get(String(e.id))!);
   const row = (r: Stored): QueueRow => ({
@@ -214,9 +216,7 @@ export function queueFor(db: Db, townPsgc: string): Queue | undefined {
     runId: run.id, week: run.decision_week, casesTo: run.last_case_week, weatherTo: run.last_weather_week,
     ranked: ordered.filter((r) => r.probability !== null).map(row),
     tier1: ordered.filter((r) => r.tier1 === 1).map(row),
-    tier2: ordered.filter((r) => r.cluster === 1).map(row),
-    possible: ordered.filter((r) => r.possible_total !== null).map(row),
+    clusters: ordered.filter((r) => r.cluster === 1 || r.possible_total !== null).map(row),
     notScored: ordered.filter((r) => r.probability === null).map(row),
-    teamVisitsPerWeekMax: loadTowns().find((t) => t.psgc === townPsgc)?.teamVisitsPerWeekMax ?? null,
   };
 }

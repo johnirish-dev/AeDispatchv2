@@ -16,7 +16,7 @@ export interface Town {
   otherNames: string[];
   expectedBarangays: number;
   expectedPopulation: number;
-  /** The most barangays the health office team can visit in a week (Tier 2); a ceiling, not a target. */
+  /** For the replay evaluation only (model/replay.py); the app assigns and caps no team visits. */
   teamVisitsPerWeekMax: number | null;
   /** How far that ceiling can be trusted; empty only where there is none. */
   teamVisitsStatus: string;

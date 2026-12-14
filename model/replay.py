@@ -7,10 +7,12 @@ TIER 1. Any barangay that qualifies is recommended for its own health workers: n
 Here: model probability at or above a cut-off, or an open Tier 2 cluster. Each baseline is given
 the same number of recommendations in the same town and week.
 
-TIER 2. The health office team visits confirmed clusters only: 3 or more cases in one purok in
+TIER 2. In this replay the health office team visits confirmed clusters only: 3 or more cases in one purok in
 the two latest known weeks (the whole barangay where it has never reported puroks). Cases of a week with
-only a barangay total are never added to a purok; they can make a cluster possible, not confirmed. It can make at most so
-many visits a week, a ceiling and not a target. The model only orders the waiting clusters.
+only a barangay total are never added to a purok; they can make a cluster possible, not confirmed. The replay lets
+the team make at most so many visits a week, and the model only orders the waiting clusters. That limit is for this
+evaluation only: the app assigns and caps no visits, lists confirmed and possible clusters by priority, and the
+officer decides. One visit a working day is the Daraga health office's figure (PROVISIONAL; assumed for Legazpi).
 
 SECONDARY. Fixed numbers of visits a week for every barangay, as if the team made routine rounds.
 
@@ -629,10 +631,10 @@ def report(table: pd.DataFrame, label: str, default: int) -> str:
            f"ties random over {rm.TIE_DRAWS} seeded draws; random itself exact.",
            f"- **Onsets** as in the main report; *before* = recommended in one of the {w} weeks before (also {', '.join(map(str, rm.LOOKBACK_ALSO))}).",
            f"- **Tier 2 cluster:** {TIER2_MIN_CASES} or more cases in one purok in the {TIER2_WEEKS} latest known weeks, "
-           "in the whole barangay where it has never reported puroks. Cases of a week with only a barangay total are never added to a purok: where a barangay that reports puroks could have reached the count with them, the cluster is only possible, and gets no visit. It lasts while the rule holds and gets one visit; if the rule stops first it is never visited.",
-           f"- **Team:** at most {', '.join(map(str, CEILINGS))} visits a week in each town, a ceiling and not a target. One a working day from "
-           "Monday after the weekly decision, so days until a visit are rough. Daraga's ceiling of 5 is PROVISIONAL; for Legazpi it is "
-           "assumed, not confirmed.",
+           "in the whole barangay where it has never reported puroks. Cases of a week with only a barangay total are never added to a purok: where a barangay that reports puroks could have reached the count with them, the cluster is only possible and is not replayed. In this replay a confirmed cluster lasts while the rule holds and gets one visit; if the rule stops first it is never visited.",
+           f"- **Team (this replay only):** at most {', '.join(map(str, CEILINGS))} visits a week in each town, a ceiling and not a target. One a working day from "
+           "Monday after the weekly decision, so days until a visit are rough. One a working day is the Daraga health office's figure: Daraga's ceiling of 5 "
+           "is PROVISIONAL, and Legazpi's is assumed, not confirmed. The app itself assigns and caps no visits: the officer decides.",
            "- **Orders:** by model score, or by the cluster's case count. **Overload week:** more clusters waiting than the ceiling.",
            f"- **Flags before a cluster:** model at or above the cut-off in the {FLAG_WEEKS} weeks before the rule first holds.",
            "- Clusters already open in the first replayed week are queued but left out of the new, days and never-visited figures.",
