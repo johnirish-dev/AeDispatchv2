@@ -3,7 +3,7 @@
 // Everything shown comes from the server; this page only draws it and sends the officer's choices.
 
 import { ApiError, get, post } from "../shared/api.js";
-import { announce, clear, h, showState } from "../shared/dom.js";
+import { clear, h, showResult, showState } from "../shared/dom.js";
 import { icon } from "../shared/icons.js";
 import { mountShell } from "../shared/shell.js";
 import { strings } from "../shared/strings.js";
@@ -23,12 +23,7 @@ let language = "en";
 
 const when = (at) => new Date(at).toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short" });
 
-function say(kind, text) {
-  announce(text, { assertive: kind === "error" });
-  const banner = h("p", { class: `banner banner--${kind}`, role: kind === "error" ? "alert" : "status", tabindex: "-1" }, text);
-  clear(banners).append(banner);
-  banner.focus();
-}
+const say = (kind, text) => showResult(clear(banners), kind, text);
 
 async function send(path, sent) {
   try {
@@ -62,7 +57,7 @@ function decisionCard(data) {
     );
   }
 
-  const reason = h("textarea", { class: "textarea", id: "reject-reason", rows: 3, maxlength: 500 });
+  const reason = h("textarea", { class: "textarea", id: "reject-reason", rows: 3, maxlength: 200, "aria-describedby": "reject-hint" });
   const record = h("button", { class: "btn btn--primary", type: "button", disabled: true, onclick: () => choice("rejected", reason.value.trim()) }, t.recordRejection);
   reason.addEventListener("input", () => (record.disabled = !reason.value.trim()));
   const reject = h("button", { class: "btn", type: "button", onclick: () => ((choose.hidden = true), (panel.hidden = false), reason.focus()) }, t.reject);
@@ -73,6 +68,7 @@ function decisionCard(data) {
     { class: "field", hidden: true },
     h("label", { class: "field__label", for: "reject-reason" }, t.reason),
     reason,
+    h("p", { class: "field__help", id: "reject-hint" }, t.reasonHint),
     h("div", { class: "actions" }, record, cancel),
   );
   return card("decision-title", t.decisionTitle, t.decisionNote, choose, panel);
@@ -89,7 +85,7 @@ function visitCard(data) {
   };
   const yes = option(true, t.visitYes);
   const no = option(false, t.visitNo);
-  const reason = h("input", { class: "input", id: "visit-reason", type: "text", maxlength: 500 });
+  const reason = h("input", { class: "input", id: "visit-reason", type: "text", maxlength: 200, "aria-describedby": "visit-hint" });
   reason.value = held?.reason ?? "";
   const save = h("button", { class: "btn", type: "button", disabled: true }, t.saveVisit);
   for (const o of [yes, no]) o.input.addEventListener("change", () => (save.disabled = false));
@@ -103,7 +99,7 @@ function visitCard(data) {
     t.visitNote,
     held ? h("p", { class: "muted" }, `${t.visitSaved(held.visit)}. ${t.by(held.by, when(held.at))}`) : null,
     h("fieldset", { class: "choices" }, h("legend", { class: "sr-only" }, t.visitTitle), yes.el, no.el),
-    h("div", { class: "field" }, h("label", { class: "field__label", for: "visit-reason" }, t.visitReason), reason),
+    h("div", { class: "field" }, h("label", { class: "field__label", for: "visit-reason" }, t.visitReason), reason, h("p", { class: "field__help", id: "visit-hint" }, t.reasonHint)),
     h("div", { class: "actions" }, save),
   );
 }
@@ -235,7 +231,8 @@ function whyCard(data) {
 
 function historyCard(data) {
   if (!data.history.length) return null;
-  const what = (e) => (e.kind === "status" ? t.historyStatus(t.statuses[e.value]) : t.history[e.kind][e.value]);
+  const words = (e) => (e.kind === "status" ? t.historyStatus(t.statuses[e.value]) : t.history[e.kind][e.value]);
+  const what = (e) => (e.level ? t.atLevel(words(e), t.levels[e.level]) : words(e));
   return card(
     "history-title",
     t.historyTitle,

@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { loadBarangays, syncBarangays } from "../src/registry/barangays";
 import { addOfficer } from "../src/services/accounts";
 import { importCases } from "../src/services/caseImport";
@@ -9,6 +9,9 @@ import { installModel } from "../src/services/modelInstall";
 import { scoreTown } from "../src/services/scoring/score";
 import { loadStoredWeather } from "../src/services/weather/daily";
 import { count, emptyDb } from "./helpers";
+
+// these tests load a whole town and take several seconds on a busy laptop
+vi.setConfig({ testTimeout: 30_000 });
 
 // Made-up counts for real barangay names: SYNTHETIC. No weather is stored for the latest weeks, so
 // these decisions are made from the case data alone, unless a test says otherwise.
@@ -194,6 +197,7 @@ describe("decisions on the current list", () => {
     const row = decisionList(db, DARAGA, at(42, stored)).items.find((r) => r.psgc === ALCALA)!;
     expect(row).toMatchObject({ basis: "possible", newThisWeek: false, needsDecision: true, itemId: null });
     expect(decisionList(db, DARAGA, at(42, stored)).followUp).toMatchObject([{ psgc: ALCALA, basis: "model" }]);
+    expect(barangayDetail(db, DARAGA, ALCALA, at(42, stored)).history).toMatchObject([{ kind: "decision", level: "model" }]);
   });
 
   it("explains a scored barangay with the run's own model", () => {

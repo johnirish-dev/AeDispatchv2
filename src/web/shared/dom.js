@@ -74,6 +74,17 @@ export function announce(message, { assertive = false } = {}) {
 }
 
 /**
+ * A message about what was just done. It takes the focus, so a keyboard user is not sent back to
+ * the top of the page and a screen reader reads it. It is not announced as well: once is enough.
+ */
+export function showResult(container, kind, text) {
+  const message = h("p", { class: `banner banner--${kind}`, tabindex: "-1" }, text);
+  container.append(message);
+  message.focus();
+  return message;
+}
+
+/**
  * Replaces the content of `container` with a loading, empty or error message.
  * "ready" only removes such a message; the page then draws its own content.
  */

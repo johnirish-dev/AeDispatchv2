@@ -217,13 +217,20 @@ export function barangayDetail(db: Db, townPsgc: string, psgc: string, options: 
 
   // a notice exists only for a confirmed action: the current facts while it is listed, else what was confirmed
   const facts: NoticeFacts | null = state.decision?.decision !== "confirmed" ? null : found ? factsOf(db, now, found) : confirmedFacts(item!);
-  const history = db.prepare(
-    `SELECT e.kind, e.value, e.reason, e.at, u.display_name AS by, i.week FROM (
+  const entries = db.prepare(
+    `SELECT e.kind, e.value, e.reason, e.at, u.display_name AS by, i.week, i.id AS item, i.basis FROM (
        SELECT item_id, 'decision' AS kind, decision AS value, reason, officer_id, at FROM action_decision
        UNION ALL SELECT item_id, 'visit', CASE visit WHEN 1 THEN 'yes' ELSE 'no' END, reason, officer_id, at FROM team_visit
        UNION ALL SELECT item_id, 'status', status, '', officer_id, at FROM action_status
      ) e JOIN action_item i ON i.id = e.item_id JOIN staff_user u ON u.id = e.officer_id WHERE i.psgc = ? ORDER BY e.at DESC`,
-  ).all(psgc) as { kind: "decision" | "visit" | "status"; value: string; reason: string; at: string; by: string; week: string }[];
+  ).all(psgc) as { kind: "decision" | "visit" | "status"; value: string; reason: string; at: string; by: string; week: string; item: number; basis: Basis }[];
+  // an item holds the level of its latest decision, so only that entry is given a level
+  const levelled = new Set<number>();
+  const history = entries.map(({ item: id, basis, ...entry }) => {
+    const latestDecision = entry.kind === "decision" && !levelled.has(id);
+    if (latestDecision) levelled.add(id);
+    return { ...entry, level: latestDecision ? basis : null };
+  });
 
   return {
     barangay: { psgc, name: barangay.name },

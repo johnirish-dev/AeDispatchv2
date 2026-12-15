@@ -1,11 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createStaff } from "../src/db/repositories/userRepo";
 import { hashPassword } from "../src/db/security";
 import { loadBarangays, syncBarangays } from "../src/registry/barangays";
 import { installModel } from "../src/services/modelInstall";
 import { Api, Client, startApi, TEST_PASSWORD } from "./apiHelpers";
+
+// these tests load a whole town and take several seconds on a busy laptop
+vi.setConfig({ testTimeout: 30_000 });
 
 // The officer routes: signed in only, and only the officer's own town.
 

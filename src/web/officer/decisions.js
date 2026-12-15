@@ -3,7 +3,7 @@
 // team visits and the notice are on each barangay's page.
 
 import { ApiError, get, post } from "../shared/api.js";
-import { announce, clear, h, showState } from "../shared/dom.js";
+import { clear, h, showResult, showState } from "../shared/dom.js";
 import { mountShell } from "../shared/shell.js";
 import { strings } from "../shared/strings.js";
 import { clusterBadge, clusterNote, levelBadge, nameLink, problemNote, statusNote, weekLine } from "./parts.js";
@@ -19,10 +19,7 @@ const banners = h("div", {});
 const body = h("div", { class: "stack" });
 let dataWeeks = null;
 
-function say(kind, text) {
-  announce(text, { assertive: kind === "error" });
-  clear(banners).append(h("p", { class: `banner banner--${kind}`, role: kind === "error" ? "alert" : "status" }, text));
-}
+const say = (kind, text) => showResult(clear(banners), kind, text);
 
 const card = (id, title, ...content) => h("section", { class: "card", "aria-labelledby": id }, h("div", { class: "card__head" }, h("h2", { id }, title)), ...content);
 
@@ -118,7 +115,7 @@ function followUp(data) {
       "ul",
       { class: "list list--wrap" },
       ...data.followUp.map((row) =>
-        h("li", { class: "list__item" }, h("div", { class: "list__text" }, h("span", { class: "list__title" }, nameLink(row)), h("span", { class: "list__sub" }, t.since(row.since))), statusSelect(row, say, load)),
+        h("li", { class: "list__item" }, h("div", { class: "list__text" }, h("span", { class: "list__title" }, nameLink(row)), h("span", { class: "list__sub" }, t.confirmedAs(d.levels[row.basis])), h("span", { class: "list__sub" }, t.since(row.since))), statusSelect(row, say, load)),
       ),
     ),
   );

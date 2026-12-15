@@ -3,7 +3,7 @@
 // stored counts to 0, the barangays are listed and a tick-box must be set first.
 
 import { ApiError, get, postCsv } from "../shared/api.js";
-import { announce, clear, h, showState } from "../shared/dom.js";
+import { announce, clear, h, showResult, showState } from "../shared/dom.js";
 import { icon } from "../shared/icons.js";
 import { mountShell } from "../shared/shell.js";
 import { strings } from "../shared/strings.js";
@@ -55,9 +55,10 @@ drop.addEventListener("drop", (e) => {
   if (dropped) load(dropped);
 });
 
+/** A message about the chosen file. The focus stays where it is, so it is announced. */
 function banner(kind, text) {
   announce(text, { assertive: kind === "error" });
-  return h("p", { class: `banner banner--${kind}`, role: kind === "error" ? "alert" : "status" }, text);
+  return h("p", { class: `banner banner--${kind}` }, text);
 }
 
 async function load(picked) {
@@ -90,10 +91,13 @@ async function check() {
   }
 }
 
-function showError(err) {
+/** `sent`: the Import button was pressed, and it goes away with the summary, so the message takes the focus. */
+function showError(err, sent = false) {
   if (err instanceof ApiError && err.status === 401) return;
   const problems = err.body?.problems;
-  clear(result).append(banner("error", problems ? t.notAccepted : err.message));
+  const text = problems ? t.notAccepted : err.message;
+  if (sent) showResult(clear(result), "error", text);
+  else clear(result).append(banner("error", text));
   if (!problems) return;
   const more = problems.length - MAX_PROBLEMS_SHOWN;
   result.append(
@@ -115,7 +119,7 @@ function table(caption, head, rows) {
   );
 }
 
-function showCheck(c) {
+function showCheck(c, sent = false) {
   const s = t.summary;
   const facts = [
     [s.label, c.label], [s.weeks, t.weekRange(c.firstWeek, c.lastWeek)], [s.rows, c.rowsInFile], [s.cases, c.totalCases],
@@ -132,14 +136,16 @@ function showCheck(c) {
     ...(c.purokCountIgnored ?? []).map((p) => t.purokIgnored(p.name, p.registered, p.used)),
     ...(c.purokLookalikes ?? []).map((p) => t.purokLookalike(p.name, p.names)),
   ];
+  const title = h("h2", { tabindex: "-1" }, t.summaryTitle);
   clear(result).append(
-    h("h2", {}, t.summaryTitle),
+    title,
     h("dl", { class: "import__facts" }, ...facts.map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, String(value))))),
     ...(puroks.length ? [h("h3", {}, t.purokTitle), h("ul", { class: "file__warnings" }, ...puroks.map((text) => h("li", {}, text)))] : []),
     ...zeroed,
     h("div", { class: "import__actions" }, importButton),
   );
-  announce(t.summaryTitle);
+  if (sent) title.focus();
+  else announce(t.summaryTitle);
 }
 
 async function send(c, button) {
@@ -149,13 +155,13 @@ async function send(c, button) {
   try {
     const done = await postCsv(`/api/officer/cases/import?${query}`, file.text);
     const note = done.scoring.status === "waiting_for_weather" ? t.waiting(done.scoring.week) : done.scoring.status === "not_scored" ? t.notScored : t.scored(done.scoring.week);
-    clear(result).append(banner("success", `${t.imported(t.weekRange(done.firstWeek, done.lastWeek))} ${note}`));
+    showResult(clear(result), "success", `${t.imported(t.weekRange(done.firstWeek, done.lastWeek))} ${note}`);
     file = null;
     loadRecent();
   } catch (err) {
     // the stored counts changed since the check: look again, and ask again
-    if (err instanceof ApiError && err.status === 409 && err.body?.check) showCheck({ label: c.label, ...err.body.check });
-    else showError(err);
+    if (err instanceof ApiError && err.status === 409 && err.body?.check) showCheck({ label: c.label, ...err.body.check }, true);
+    else showError(err, true);
   }
 }
 
