@@ -11,7 +11,7 @@ import { loadNeighbours } from "../../registry/adjacency";
 import { listBarangays } from "../../registry/barangays";
 import { townProjector } from "../../registry/outlines";
 import { loadPurokLocations } from "../../registry/purokLocations";
-import { purokKey } from "../../registry/puroks";
+import { purokKey, purokLookalikeKey } from "../../registry/puroks";
 import { Week, WeekCalendar } from "../../registry/weekCalendar";
 import { CLUSTER_MIN_CASES, CLUSTER_WEEKS } from "./cluster";
 import { MISSING_WEEK, NO_COUNTS } from "./features";
@@ -28,7 +28,7 @@ export const RATE_EDGE = 5;
  */
 export type RateBin = "few" | "some" | "low" | "high";
 
-/** What a local Moran result is called: a hot spot (high among high), or higher than its neighbours (high among low). */
+/** What a local Moran result is called: a statistical hot spot (high among high), or higher than its neighbours (high among low). */
 export type Standout = "hot_spot" | "higher_than_neighbours";
 
 export interface MapBarangay {
@@ -140,6 +140,11 @@ export function townMap(db: Db, townPsgc: string, week = ""): TownMap {
   };
 }
 
+/** Something the officer should know about the locations of a barangay's puroks. */
+export type PurokNote =
+  | { kind: "near_edge"; purok: string; metres: number }
+  | { kind: "lookalike"; purok: string; caseName: string };
+
 export interface PurokPanel {
   psgc: string;
   name: string;
@@ -156,6 +161,8 @@ export interface PurokPanel {
   unrecorded: number | null;
   /** Puroks with cases in the window, and those with a recorded approximate location. */
   puroks: { name: string; cases: number; cluster: boolean; location: { x: number; y: number; source: string } | null }[];
+  /** Locations accepted only because the outlines are approximate, and location names that look like a case-file purok but differ. */
+  notes: PurokNote[];
 }
 
 /**
@@ -182,7 +189,15 @@ export function purokPanel(db: Db, townPsgc: string, psgc: string, week = "", lo
     byKey.set(purokKey(r.purok), { name: have?.name ?? r.purok, cases: (have?.cases ?? 0) + r.cases });
   }
   const points = loadPurokLocations(listBarangays(db), locationsFile).get(psgc) ?? new Map();
-  for (const [key, p] of points) if (!byKey.has(key)) byKey.set(key, { name: p.name, cases: 0 });
+  const notes: PurokNote[] = [];
+  const fromCases = new Map([...byKey.entries()].map(([key, p]) => [purokLookalikeKey(p.name), p.name]));
+  for (const [key, p] of points) {
+    if (p.outsideM > 0) notes.push({ kind: "near_edge", purok: p.name, metres: p.outsideM });
+    if (byKey.has(key)) continue;
+    const alike = fromCases.get(purokLookalikeKey(p.name));
+    if (alike) notes.push({ kind: "lookalike", purok: p.name, caseName: alike });
+    byKey.set(key, { name: p.name, cases: 0 });
+  }
   const project = townProjector(townPsgc);
   const known = countsKnown(row);
   const recorded = [...byKey.values()].reduce((sum, p) => sum + p.cases, 0);
@@ -192,6 +207,7 @@ export function purokPanel(db: Db, townPsgc: string, psgc: string, week = "", lo
     clusterByTotal: row.clusterByTotal, clusterByCount: row.clusterByCount,
     total: known ? row.total : null,
     unrecorded: known ? Math.max(0, row.total! - recorded) : null,
+    notes,
     puroks: [...byKey.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name, "en", { numeric: true })).map(([key, p]) => {
       const at = points.get(key);
       const [x, y] = at ? project(at.lat, at.lon) : [0, 0];

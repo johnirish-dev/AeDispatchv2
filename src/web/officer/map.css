@@ -17,19 +17,26 @@
 .map { position: relative; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); overflow: hidden; }
 .map__svg { display: block; width: 100%; height: clamp(320px, 66vh, 720px); cursor: grab; }
 .map__svg--dragging { cursor: grabbing; }
-.map__label { fill: var(--high-ink); font-size: 13px; font-weight: 700; }
-.map__label-back { fill: #fff; stroke: var(--high-ink); stroke-width: 1.5; }
+.map__label { fill: var(--ink); font-size: 13px; font-weight: 700; }
+.map__label-back { fill: #fff; stroke: var(--ink); stroke-width: 1.5; }
+.map__caveat { fill: var(--ink); font-size: 12px; font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 3; stroke-linejoin: round; }
 
 .map__area { fill: transparent; stroke: var(--line-strong); stroke-width: 1; cursor: pointer; }
 .map__area--selected { fill: var(--accent-tint); stroke: var(--brand-dark); stroke-width: 2.5; }
 .dot { stroke: #fff; stroke-width: 1.5; cursor: pointer; }
-.dot--low { fill: var(--low-fill); }
-.dot--mod { fill: var(--mod-fill); }
-.dot--elev { fill: var(--elev-fill); }
-.dot--high { fill: var(--high-fill); }
+/* Risk levels: four hues that also differ in lightness (light to dark), outlined in ink, so the order
+   survives without colour; the level is also the word in the tooltip and the list. */
+.dot--low { fill: #d6edd9; stroke: var(--ink); }
+.dot--mod { fill: #e9b949; stroke: var(--ink); }
+.dot--elev { fill: #d2601f; stroke: var(--ink); }
+.dot--high { fill: #7a1717; stroke: var(--ink); }
 .dot--none { fill: #fff; stroke: var(--muted); }
 .dot--few { fill: #fff; stroke: var(--brand-dark); stroke-width: 1.5; }
-.dot--some { fill: var(--green-soft); stroke: var(--brand-dark); }
+.dot--some { stroke: var(--ink); } /* its hatched fill is set on the shape, outside the green scale */
+.hatch-back { fill: #fff; }
+.hatch-line { fill: none; stroke: var(--muted); }
+/* a non-scaling stroke is not drawn inside a pattern, so its width is set in map units (map.js) */
+.map__svg .hatch-line, .mapkey .hatch-line { vector-effect: none; }
 .dot--rlow { fill: var(--green-mid); stroke: var(--brand-dark); }
 .dot--rhigh { fill: var(--brand-deep); stroke: #fff; }
 .dot--unknown { fill: #fff; stroke: var(--muted); stroke-dasharray: 2 2; }
@@ -45,7 +52,8 @@
 .mapkey { display: grid; gap: var(--s-2); margin: var(--s-3) 0 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
 .mapkey__title { margin-top: var(--s-3); font-size: var(--fs-sm); font-weight: 600; }
 .mapkey li { display: flex; align-items: center; gap: var(--s-2); }
-.mapkey svg { flex: none; width: 26px; height: 26px; }
+.mapkey svg { flex: none; width: 36px; height: 36px; overflow: visible; } /* one unit is one pixel, like the map */
+.mapkey svg * { vector-effect: non-scaling-stroke; }
 .pattern { margin-top: var(--s-3); font-size: var(--fs-md); }
 
 .mapitems { display: grid; margin: 0; padding: 0; list-style: none; }

@@ -19,6 +19,8 @@ const ZOOM_STEP = 1.5;
 const MAX_ZOOM = 40; // times the whole-town view
 const DRAG_PIXELS = 4;
 const ALPHA = 0.05;
+// Sizes in screen pixels, used by the drawing and by the key so the two always match.
+const SIZE = { risk: 8, few: 5, some: 9, low: 9, high: 15, unknown: 4, ring: 4, mark: 5, markOffset: 2, cross: 5, text: 12, hatch: 6 };
 
 const head = h("header", { class: "page-head" }, h("div", {}, h("h1", { class: "page-title" }, t.title), h("p", { class: "page-head__sub" }, t.intro)));
 const body = h("div", { class: "stack" });
@@ -108,27 +110,42 @@ function drawOutlines() {
 
 /** The bubble a barangay is drawn with: its class, size in pixels and whether it is a square. */
 function lookOf(b) {
-  if (view === "risk") return { cls: b.level === null ? "dot--none" : LEVEL_CLASS[b.level], px: 8, square: false };
+  if (view === "risk") return { cls: b.level === null ? "dot--none" : LEVEL_CLASS[b.level], px: SIZE.risk, square: false };
   const bin = b.bin ?? "unknown";
   return {
-    few: { cls: "dot--few", px: 5, square: false },
-    some: { cls: "dot--some", px: 9, square: true },
-    low: { cls: "dot--rlow", px: 9, square: false },
-    high: { cls: "dot--rhigh", px: 15, square: false },
-    unknown: { cls: "dot--unknown", px: 4, square: false },
+    few: { cls: "dot--few", px: SIZE.few, square: false },
+    some: { cls: "dot--some", px: SIZE.some, square: true },
+    low: { cls: "dot--rlow", px: SIZE.low, square: false },
+    high: { cls: "dot--rhigh", px: SIZE.high, square: false },
+    unknown: { cls: "dot--unknown", px: SIZE.unknown, square: false },
   }[bin];
 }
 
+/** What a barangay's bubble says in words (its tooltip), so the colour or shape is never the only carrier. */
+function describe(b) {
+  const state = view === "risk" ? (b.level === null ? t.notScored : shared.levels[b.level]) : binText(b);
+  return [`${b.name}: ${state}`, b.cluster ? t.clusterWord[b.cluster] : null, b.standsOut ? t.standout[b.standsOut] : null].filter(Boolean).join("; ");
+}
+
+/** The mark for a standout: a diamond for a hot spot, a triangle for higher than its neighbours. */
 function standoutShape(kind, x, y, r) {
   const k = r * 0.9;
-  return kind === "hot_spot"
-    ? s("polygon", { class: "mark", points: `${x} ${y - k} ${x + k} ${y} ${x} ${y + k} ${x - k} ${y}` })
-    : s("polygon", { class: "mark", points: `${x} ${y - k} ${x + k} ${y + k} ${x - k} ${y + k}` });
+  return s("polygon", {
+    class: "mark",
+    points: kind === "hot_spot" ? `${x} ${y - k} ${x + k} ${y} ${x} ${y + k} ${x - k} ${y}` : `${x} ${y - k} ${x + k} ${y + k} ${x - k} ${y + k}`,
+  });
 }
 
 function drawBubbles() {
   const upp = unitsPerPixel();
   const px = (n) => n * upp;
+  // the hatch of the "some" bin keeps its size on screen
+  ui.hatch.setAttribute("width", px(SIZE.hatch));
+  ui.hatch.setAttribute("height", px(SIZE.hatch));
+  ui.hatchBack.setAttribute("width", px(SIZE.hatch));
+  ui.hatchBack.setAttribute("height", px(SIZE.hatch));
+  ui.hatchLine.setAttribute("d", `M0 ${px(SIZE.hatch)}L${px(SIZE.hatch)} 0`);
+  ui.hatchLine.setAttribute("stroke-width", px(1.5));
   const items = data.barangays.map((b) => ({ b, shape: shapeOf(b.psgc), look: lookOf(b) })).filter((i) => i.shape);
   // larger ones first, so the smaller ones sit on top; equal sizes by risk, so the higher risk is on top
   items.sort((a, c) => c.look.px - a.look.px || (a.b.level ?? -1) - (c.b.level ?? -1));
@@ -137,13 +154,13 @@ function drawBubbles() {
     const { x, y } = shape;
     const r = px(look.px);
     const mark = look.square
-      ? s("rect", { class: `dot ${look.cls}`, x: x - r, y: y - r, width: 2 * r, height: 2 * r, rx: px(2) })
+      ? s("rect", { class: `dot ${look.cls}`, x: x - r, y: y - r, width: 2 * r, height: 2 * r, rx: px(2), fill: "url(#map-hatch)" })
       : s("circle", { class: `dot ${look.cls}`, cx: x, cy: y, r });
     mark.addEventListener("click", () => !ui.dragged && choose(b.psgc));
-    mark.append(s("title", {}, b.name));
+    mark.append(s("title", {}, describe(b)));
     const g = s("g", {}, mark);
-    if (b.cluster) g.append(s("circle", { class: `ring ring--${b.cluster}`, cx: x, cy: y, r: r + px(4) }));
-    if (b.standsOut) g.append(standoutShape(b.standsOut, x + r + px(2), y - r - px(2), px(5)));
+    if (b.cluster) g.append(s("circle", { class: `ring ring--${b.cluster}`, cx: x, cy: y, r: r + px(SIZE.ring) }));
+    if (b.standsOut) g.append(standoutShape(b.standsOut, x + r + px(SIZE.markOffset), y - r - px(SIZE.markOffset), px(SIZE.mark)));
     layer.push(g);
   }
   clear(ui.bubbles).append(...layer);
@@ -153,16 +170,16 @@ function drawBubbles() {
   clear(ui.picked);
   if (selected && shapeOf(selected)) {
     const { x, y, name } = shapeOf(selected);
-    ui.picked.append(s("text", { class: "map__name", x: x + px(12), y: y + px(4), "font-size": px(12) }, name));
+    ui.picked.append(s("text", { class: "map__name", x: x + px(12), y: y + px(4), "font-size": px(SIZE.text) }, name));
     for (const p of ui.panelData?.puroks ?? []) {
       if (!p.location) continue;
       const { x: lx, y: ly } = p.location;
-      const a = px(5);
+      const a = px(SIZE.cross);
       ui.picked.append(
         s("g", {},
           s("line", { class: "where", x1: lx - a, y1: ly, x2: lx + a, y2: ly }),
           s("line", { class: "where", x1: lx, y1: ly - a, x2: lx, y2: ly + a }),
-          s("text", { class: "where__text", x: lx + px(8), y: ly + px(4), "font-size": px(11) }, `${p.name}: ${t.purokMarkerKey.split(" (")[0].toLowerCase()}`),
+          s("text", { class: "where__text", x: lx + px(8), y: ly + px(4), "font-size": px(SIZE.text) }, `${p.name}: ${t.purokMarkerKey.split(" (")[0].toLowerCase()}`),
           s("title", {}, `${t.purokMarkerKey.split(" (")[0]}: ${p.name} (${p.location.source})`)),
       );
     }
@@ -172,21 +189,26 @@ function drawBubbles() {
 }
 
 function swatch(kind) {
-  const svg = (...c) => s("svg", { viewBox: "0 0 26 26", "aria-hidden": "true", focusable: "false" }, ...c);
-  const circle = (cls, r = 7) => s("circle", { class: `dot ${cls}`, cx: 13, cy: 13, r });
+  const C = 18; // the middle of the 36 px swatch; one unit is one pixel, as on the map
+  const svg = (...c) => s("svg", { viewBox: "0 0 36 36", "aria-hidden": "true", focusable: "false" }, ...c);
+  const circle = (cls, r) => s("circle", { class: `dot ${cls}`, cx: C, cy: C, r });
+  const ring = (cls, r) => s("circle", { class: `ring ${cls}`, cx: C, cy: C, r: r + SIZE.ring });
   switch (kind) {
-    case "level0": case "level1": case "level2": case "level3": return svg(circle(LEVEL_CLASS[Number(kind.slice(5))], 8));
-    case "none": return svg(circle("dot--none", 8));
-    case "few": return svg(circle("dot--few", 5));
-    case "some": return svg(s("rect", { class: "dot dot--some", x: 4, y: 4, width: 18, height: 18, rx: 3 }));
-    case "low": return svg(circle("dot--rlow", 9));
-    case "high": return svg(circle("dot--rhigh", 12));
-    case "unknown": return svg(circle("dot--unknown", 5));
-    case "confirmed": return svg(circle("dot--none", 4), s("circle", { class: "ring ring--confirmed", cx: 13, cy: 13, r: 10 }));
-    case "possible": return svg(circle("dot--none", 4), s("circle", { class: "ring ring--possible", cx: 13, cy: 13, r: 10 }));
-    case "hot_spot": return svg(s("polygon", { class: "mark", points: "13,4 22,13 13,22 4,13" }));
-    case "higher_than_neighbours": return svg(s("polygon", { class: "mark", points: "13,4 22,22 4,22" }));
-    default: return svg(s("line", { class: "where", x1: 6, y1: 13, x2: 20, y2: 13 }), s("line", { class: "where", x1: 13, y1: 6, x2: 13, y2: 20 }));
+    case "level0": case "level1": case "level2": case "level3": return svg(circle(LEVEL_CLASS[Number(kind.slice(5))], SIZE.risk));
+    case "none": return svg(circle("dot--none", SIZE.risk));
+    case "few": return svg(circle("dot--few", SIZE.few));
+    case "some":
+      return svg(
+        s("defs", {}, s("pattern", { id: "key-hatch", patternUnits: "userSpaceOnUse", width: SIZE.hatch, height: SIZE.hatch }, s("rect", { class: "hatch-back", width: SIZE.hatch, height: SIZE.hatch }), s("path", { class: "hatch-line", d: `M0 ${SIZE.hatch}L${SIZE.hatch} 0`, "stroke-width": 1.5 }))),
+        s("rect", { class: "dot dot--some", x: C - SIZE.some, y: C - SIZE.some, width: 2 * SIZE.some, height: 2 * SIZE.some, rx: 2, fill: "url(#key-hatch)" }),
+      );
+    case "low": return svg(circle("dot--rlow", SIZE.low));
+    case "high": return svg(circle("dot--rhigh", SIZE.high));
+    case "unknown": return svg(circle("dot--unknown", SIZE.unknown));
+    case "confirmed": return svg(circle("dot--none", SIZE.risk), ring("ring--confirmed", SIZE.risk));
+    case "possible": return svg(circle("dot--none", SIZE.risk), ring("ring--possible", SIZE.risk));
+    case "hot_spot": case "higher_than_neighbours": return svg(standoutShape(kind, C, C, SIZE.mark));
+    default: return svg(s("line", { class: "where", x1: C - SIZE.cross, y1: C, x2: C + SIZE.cross, y2: C }), s("line", { class: "where", x1: C, y1: C - SIZE.cross, x2: C, y2: C + SIZE.cross }));
   }
 }
 
@@ -233,11 +255,11 @@ function drawList() {
         {},
         h(
           "button",
-          { class: "mapitem", type: "button", "aria-pressed": String(b.psgc === selected), "aria-label": t.choose(b.name), onclick: () => choose(b.psgc) },
+          { class: "mapitem", type: "button", "data-psgc": b.psgc, "aria-pressed": String(b.psgc === selected), onclick: () => choose(b.psgc) },
           h("span", { class: "mapitem__name" }, b.name),
           h("span", { class: "marks" }, levelBadge(b), clusterBadge({ cluster: b.cluster === "confirmed", possibleTotal: b.cluster === "possible" ? 0 : null })),
           h("span", { class: "mapitem__sub" }, binText(b)),
-          b.standsOut ? h("span", { class: "mapitem__sub" }, `${t.standout[b.standsOut]} (${t.exploratory})`) : null,
+          b.standsOut ? h("span", { class: "mapitem__sub" }, `${t.standout[b.standsOut]}: ${t.notConfirmed}`) : null,
         ),
       ),
     ),
@@ -279,6 +301,7 @@ function drawPanel(p) {
         : h("p", { class: "panel__line muted" }, t.panel.noPuroks),
       p.unrecorded === null ? null : h("p", { class: "panel__line" }, t.panel.unrecorded(p.unrecorded)),
       sources.length ? h("p", { class: "panel__note" }, t.panel.markers(sources.join(", ")), missing ? ` ${t.panel.noLocation}` : "") : null,
+      ...p.notes.map((n) => h("p", { class: "panel__note" }, n.kind === "near_edge" ? t.panel.nearEdge(n.purok, n.metres) : t.panel.lookalike(n.purok, n.caseName))),
       h("p", { class: "panel__line" }, h("a", { href: barangayHref(p.psgc) }, t.panel.open)),
     ),
   );
@@ -312,7 +335,7 @@ function close() {
   drawList();
   drawBubbles();
   drawKey();
-  ui.list.querySelectorAll("button")[data.barangays.findIndex((b) => b.psgc === was)]?.focus();
+  ui.list.querySelector(`[data-psgc="${was}"]`)?.focus();
 }
 
 // ---------- the page ----------
@@ -351,10 +374,17 @@ function build() {
   ui.areas = s("g", {});
   ui.bubbles = s("g", {});
   ui.picked = s("g", {});
+  ui.hatchBack = s("rect", { class: "hatch-back" });
+  ui.hatchLine = s("path", { class: "hatch-line" });
+  ui.hatch = s("pattern", { id: "map-hatch", patternUnits: "userSpaceOnUse" }, ui.hatchBack, ui.hatchLine);
   ui.inner = s("svg", { x: 0, y: 0, width: "100%", height: "100%", preserveAspectRatio: "xMidYMid meet", viewBox: `${full.x} ${full.y} ${full.w} ${full.h}` }, ui.areas, ui.bubbles, ui.picked);
   // the label sits in the outer drawing, which does not zoom or move, so it stays in every screenshot
-  const label = data.dataLabel === "SYNTHETIC" ? [s("rect", { class: "map__label-back", x: 8, y: 8, width: 236, height: 26, rx: 6 }), s("text", { class: "map__label", x: 18, y: 26 }, t.synthetic)] : [];
-  ui.svg = s("svg", { class: "map__svg", role: "img", "aria-label": t.alt(town, data.barangays.length, confirmed, possible) }, ui.inner, ...label);
+  ui.labelBack = s("rect", { class: "map__label-back", x: 8, y: 8, width: 236, height: 26, rx: 6 });
+  ui.labelText = s("text", { class: "map__label", x: 18, y: 26 }, t.synthetic);
+  const label = data.dataLabel === "SYNTHETIC" ? [ui.labelBack, ui.labelText] : [];
+  // the marks of an exploratory result say so inside the drawing too, so a screenshot keeps the caveat
+  const caveat = data.barangays.some((b) => b.standsOut) ? [s("text", { class: "map__caveat", x: 12, y: "100%", dy: -12 }, t.standoutInMap)] : [];
+  ui.svg = s("svg", { class: "map__svg", role: "img", "aria-label": t.alt(town, data.barangays.length, confirmed, possible) }, s("defs", {}, ui.hatch), ui.inner, ...label, ...caveat);
   ui.key = h("div");
   ui.pattern = h("p", { class: "pattern" }, patternText(data.pattern));
   ui.panel = h("div", { id: "map-panel" });
@@ -386,6 +416,8 @@ function build() {
         ui.key,
         ui.pattern,
         h("p", { class: "map__note" }, t.standoutNote, " ", standouts ? "" : t.noStandout),
+        h("p", { class: "map__note" }, t.limits),
+        h("p", { class: "map__note" }, outlines.attribution, " ", t.outlinesNote),
       ),
       h(
         "div",
@@ -403,6 +435,8 @@ function build() {
     ),
   );
   search.setAttribute("placeholder", t.filter);
+  // fit the label's box to its text (set once the text is on the page and can be measured)
+  if (data.dataLabel === "SYNTHETIC") ui.labelBack.setAttribute("width", Math.ceil(ui.labelText.getComputedTextLength()) + 20);
   drawOutlines();
   wireMap();
   box = { ...full };
@@ -454,17 +488,26 @@ function wireMap() {
   if (typeof ResizeObserver === "function") new ResizeObserver(() => data && drawBubbles()).observe(ui.svg);
 }
 
+let loadCount = 0;
+
 async function load(week = "") {
+  const mine = ++loadCount; // a slow answer for an earlier week must not replace a later one
   showState(body, "loading", { message: strings.common.loading });
   try {
-    data = await get(`/api/officer/map${week ? `?week=${encodeURIComponent(week)}` : ""}`);
+    const next = await get(`/api/officer/map${week ? `?week=${encodeURIComponent(week)}` : ""}`);
+    if (mine !== loadCount) return;
+    data = next;
     if (data.problem === "no_scores") return showState(body, "empty", { message: t.noScores });
     outlines = outlines ?? (await get("/api/officer/map/outlines"));
+    if (mine !== loadCount) return;
     const keep = selected && byPsgc(selected) ? selected : null;
     selected = null;
     build();
     if (keep) await choose(keep);
-    if (week) announce(t.weekText(weekText(data.week)));
+    if (week) {
+      announce(t.weekText(weekText(data.week)));
+      document.getElementById("map-week")?.focus(); // the page body was redrawn: keep the keyboard on the slider
+    }
   } catch (err) {
     showState(body, "error", { message: err instanceof ApiError ? err.message : t.loadError, onRetry: () => load(week) });
   }

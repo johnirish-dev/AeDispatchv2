@@ -18,6 +18,10 @@ export interface Town {
   expectedPopulation: number;
   /** The town's barangay outlines, a file in data/. */
   boundaryFile: string;
+  /** SHA-256 of that file, as recorded in towns.csv; empty where none is recorded. */
+  boundarySha256: string;
+  /** How far apart two outlines may be and still count as neighbours (metres), worked out from the outlines; null where not yet worked out. */
+  neighbourToleranceM: number | null;
   /** For the replay evaluation only (model/replay.py); the app assigns and caps no team visits. */
   teamVisitsPerWeekMax: number | null;
   /** How far that ceiling can be trusted; empty only where there is none. */
@@ -44,6 +48,8 @@ export function loadTowns(file: string = TOWNS_FILE): Town[] {
       expectedBarangays: Number(r.expected_barangays),
       expectedPopulation: Number(r.expected_population),
       boundaryFile: r.boundary_file,
+      boundarySha256: r.boundary_sha256.trim().toLowerCase(),
+      neighbourToleranceM: r.neighbour_tolerance_m.trim() === "" || !Number.isFinite(Number(r.neighbour_tolerance_m)) ? null : Number(r.neighbour_tolerance_m),
       teamVisitsPerWeekMax: ceiling === "" ? null : Number(ceiling),
       teamVisitsStatus: status,
     });

@@ -6,7 +6,8 @@ import { createStaff } from "../src/db/repositories/userRepo";
 import { hashPassword } from "../src/db/security";
 import { loadNeighbours } from "../src/registry/adjacency";
 import { loadBarangays, syncBarangays } from "../src/registry/barangays";
-import { insideRings, townOutlines, townProjector } from "../src/registry/outlines";
+import { buildOutlines, distanceOutside, insideRings, townOutlines, townProjector } from "../src/registry/outlines";
+import { loadTowns } from "../src/registry/towns";
 import { loadPurokLocations } from "../src/registry/purokLocations";
 import { installModel } from "../src/services/modelInstall";
 import { MIN_SHOWN, RATE_EDGE, MapBarangay, purokPanel, rateBin } from "../src/services/scoring/map";
@@ -18,6 +19,8 @@ vi.setConfig({ testTimeout: 30_000 });
 const DARAGA = "0500503000";
 const LEGAZPI = "0500506000";
 const barangays = loadBarangays();
+/** Barangays whose centroid lies outside their own simplified outline (a bubble then sits on a neighbour). */
+const KNOWN_CENTROIDS_OUTSIDE: string[] = ["Bgy. 52 - Matanag"];
 const daragaOwn = barangays.filter((b) => b.townPsgc === DARAGA);
 
 describe("the cluster map", () => {
@@ -168,8 +171,8 @@ describe("the cluster map", () => {
     const insidePoint = () => {
       const shape = townOutlines(DARAGA).barangays.find((b) => b.psgc === centre.psgc)!;
       for (let i = 0; i < 2000; i++) {
-        const lat = centre.lat + ((i % 50) - 25) * 0.0002;
-        const lon = centre.lon + (Math.floor(i / 50) - 20) * 0.0002;
+        const lat = Number((centre.lat + ((i % 50) - 25) * 0.0002).toFixed(4));
+        const lon = Number((centre.lon + (Math.floor(i / 50) - 20) * 0.0002).toFixed(4));
         const [x, y] = townProjector(DARAGA)(lat, lon);
         if (insideRings(shape.rings, x, y)) return `${lat},${lon}`;
       }
@@ -190,7 +193,8 @@ describe("the cluster map", () => {
       bad(`${centre.psgc},Purok 1,${good},`, /needs its source/);
       bad(`${centre.psgc},Purok 1,north,east,x`, /must be numbers/);
       bad(`0000000000,Purok 1,${good},x`, /not a registered barangay/);
-      bad(`${other.psgc},Purok 1,${good},x`, /outside the barangay's outline/);
+      bad(`${other.psgc},Purok 1,${good},x`, /m outside the barangay's outline/);
+      bad(`${centre.psgc},Purok 1,13.068321,123.69940,x`, /at most 4 decimals/);
       bad(`${centre.psgc},"<b>Purok</b>",${good},x`, /not a valid purok name/);
       write([`${centre.psgc},Purok 1,${good},a`, `${centre.psgc},purok  1,${good},b`]);
       expect(() => loadPurokLocations(barangays, tmp)).toThrow(/appears twice/);
@@ -202,6 +206,73 @@ describe("the cluster map", () => {
       expect(panel.puroks.find((p) => p.name === "Purok 9")).toMatchObject({ cases: 0, cluster: false, location: { source: "the BHWs" } });
       expect(panel.puroks.filter((p) => p.location)).toHaveLength(1);
     });
+
+    it("warns when a location name differs from a case-file purok only by spelling, and does not match them", () => {
+      write([`${centre.psgc},Purok 01,${insidePoint()},test file`]);
+      const panel = purokPanel(api.db, DARAGA, centre.psgc, "", tmp);
+      expect(panel.notes).toContainEqual({ kind: "lookalike", purok: "Purok 01", caseName: expect.stringMatching(/^purok 1$/i) });
+      expect(panel.puroks.find((q) => q.name === "Purok 01")).toMatchObject({ cases: 0 });
+    });
+  });
+
+  describe("points near the edge of a simplified outline", () => {
+    const tolerance = loadTowns().find((t) => t.psgc === DARAGA)!.neighbourToleranceM!;
+    const tmp2 = path.join(os.tmpdir(), `purok_edge_${process.pid}.csv`);
+    afterAll(() => fs.rmSync(tmp2, { force: true }));
+    const shape = townOutlines(DARAGA).barangays[0];
+    const project = townProjector(DARAGA);
+    const home = barangays.find((b) => b.psgc === shape.psgc)!;
+    /** "lat,lon" (4 decimals) whose distance outside the first outline is between `from` and `to` metres. */
+    const outsideBy = (from: number, to: number) => {
+      for (let i = 0; i < 160_000; i++) {
+        const lat = Number((home.lat + (Math.floor(i / 400) - 200) * 0.0001).toFixed(4));
+        const lon = Number((home.lon + ((i % 400) - 200) * 0.0001).toFixed(4));
+        const [x, y] = project(lat, lon);
+        const d = distanceOutside(shape.rings, x, y);
+        if (d >= from && d <= to) return { at: `${lat},${lon}`, d };
+      }
+      throw new Error("no such point found");
+    };
+    const write2 = (line: string) => fs.writeFileSync(tmp2, `psgc,purok,lat,lon,source\n${line}\n`);
+
+    it("accepts a point just outside, within the town's tolerance, and says so in the panel", () => {
+      const { at, d } = outsideBy(20, tolerance - 20);
+      write2(`${shape.psgc},Purok 1,${at},test file`);
+      const found = loadPurokLocations(barangays, tmp2).get(shape.psgc)!.get("purok 1")!;
+      expect(found.outsideM).toBe(Math.round(d));
+      expect(purokPanel(api.db, DARAGA, shape.psgc, "", tmp2).notes).toEqual([{ kind: "near_edge", purok: "Purok 1", metres: Math.round(d) }]);
+    });
+
+    it("refuses a point beyond the tolerance, and says how far outside it is", () => {
+      const { at, d } = outsideBy(tolerance + 60, tolerance + 400);
+      write2(`${shape.psgc},Purok 1,${at},test file`);
+      expect(() => loadPurokLocations(barangays, tmp2)).toThrow(new RegExp(`${Math.round(d)} m outside the barangay's outline.*up to ${Math.round(tolerance)} m is accepted`));
+    });
+  });
+
+  it("checks the boundary file against the registry as the Python side does", () => {
+    const town = loadTowns().find((t) => t.psgc === DARAGA)!;
+    const raw = fs.readFileSync(path.join(__dirname, "..", "data", town.boundaryFile), "utf8");
+    const open = { ...town, boundarySha256: "" };
+    expect(() => buildOutlines(town, barangays, raw)).not.toThrow();
+    expect(() => buildOutlines({ ...town, boundarySha256: "0".repeat(64) }, barangays, raw)).toThrow(/SHA-256/);
+    const json = JSON.parse(raw) as { features: { properties: Record<string, unknown>; geometry: { coordinates: unknown } }[] };
+    const broken = (edit: (f: typeof json.features) => void) => {
+      const copy = JSON.parse(raw) as typeof json;
+      edit(copy.features);
+      return JSON.stringify(copy);
+    };
+    expect(() => buildOutlines(open, barangays, broken((f) => f.push(f[0])))).toThrow(/appears twice/);
+    expect(() => buildOutlines(open, barangays, broken((f) => (f[0].properties.adm4_en = "Somewhere Else")))).toThrow(/outline is named "Somewhere Else"/);
+    expect(() => buildOutlines(open, barangays, broken((f) => (f[0].geometry.coordinates = [])))).toThrow(/empty or has too few points/);
+    expect(() => buildOutlines(open, barangays, broken((f) => f.pop()))).toThrow(/no outline for/);
+  });
+
+  it("puts every barangay's centroid inside its own outline, except those listed", () => {
+    const outside = [LEGAZPI, DARAGA].flatMap((town) =>
+      townOutlines(town).barangays.filter((b) => !insideRings(b.rings, b.x, b.y)).map((b) => b.name));
+    // a concave outline can hold its centroid outside it; this list is what the map is known to draw off-shape
+    expect(outside).toEqual(KNOWN_CENTROIDS_OUTSIDE);
   });
 
   it("gives each town its own outlines, on one scale with its centroids", async () => {

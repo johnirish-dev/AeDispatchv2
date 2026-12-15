@@ -2,12 +2,14 @@
 // metres on one flat local scale (enough across a town), with the registry's centroids on the same scale.
 // x runs east and y south, from the town's north-west corner, so they can be drawn in an SVG as they are.
 
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { AppError } from "../errors";
 import { Barangay, loadBarangays } from "./barangays";
 import { REGISTRY_DIR } from "./files";
-import { loadTowns } from "./towns";
+import { nameKey } from "./names";
+import { Town, loadTowns } from "./towns";
 
 export const ATTRIBUTION = "Boundaries: faeldon/philippines-json-maps (MIT), PSGC 3Q 2026.";
 const METRES_PER_DEGREE_LAT = 110_574;
@@ -15,7 +17,7 @@ const METRES_PER_DEGREE_LON_AT_EQUATOR = 111_320;
 
 type Ring = [number, number][];
 interface Feature {
-  properties: { adm4_psgc: number | string };
+  properties: { adm4_psgc: number | string; adm4_en?: string };
   geometry: { type: "Polygon"; coordinates: Ring[] } | { type: "MultiPolygon"; coordinates: Ring[][] };
 }
 
@@ -44,18 +46,54 @@ export function insideRings(rings: readonly Ring[], x: number, y: number): boole
   return inside;
 }
 
-function build(townPsgc: string, barangays: readonly Barangay[]): { outlines: Outlines; project: Projector } {
-  const town = loadTowns().find((t) => t.psgc === townPsgc);
-  if (!town) throw new AppError(404, "No outlines are stored for this town.");
-  const file = path.join(REGISTRY_DIR, "..", path.basename(town.boundaryFile));
-  const features = (JSON.parse(fs.readFileSync(file, "utf8")) as { features: Feature[] }).features;
-  const rings = new Map(features.map((f) => [
-    String(f.properties.adm4_psgc).padStart(10, "0"),
-    f.geometry.type === "Polygon" ? f.geometry.coordinates : f.geometry.coordinates.flat(),
-  ]));
-  const mine = barangays.filter((b) => b.townPsgc === townPsgc);
+/** The distance in metres from the point to the nearest outline edge, or 0 if the point is inside. */
+export function distanceOutside(rings: readonly Ring[], x: number, y: number): number {
+  if (insideRings(rings, x, y)) return 0;
+  let best = Infinity;
+  for (const ring of rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [ax, ay] = ring[j];
+      const [bx, by] = ring[i];
+      const dx = bx - ax;
+      const dy = by - ay;
+      const len2 = dx * dx + dy * dy;
+      const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len2));
+      best = Math.min(best, Math.hypot(x - (ax + t * dx), y - (ay + t * dy)));
+    }
+  }
+  return best;
+}
+
+/**
+ * Turns a town's boundary file (its text) into outlines, with the same checks as the Python side
+ * (model/spatial.py): the file matches the SHA-256 in towns.csv, every feature has a registered code
+ * that appears once and a name that agrees with the registry, no outline is empty, and every barangay of
+ * the town has an outline. Stops, listing every problem, if not.
+ */
+export function buildOutlines(town: Town, barangays: readonly Barangay[], raw: string): { outlines: Outlines; project: Projector } {
+  const problems: string[] = [];
+  if (town.boundarySha256 && createHash("sha256").update(raw).digest("hex") !== town.boundarySha256) {
+    throw new Error(`${town.boundaryFile} does not match the SHA-256 in towns.csv`);
+  }
+  const names = new Map(barangays.map((b) => [b.psgc, b.name]));
+  const rings = new Map<string, Ring[]>();
+  for (const f of (JSON.parse(raw) as { features: (Feature & { properties: { adm4_en?: string } })[] }).features) {
+    const code = String(f.properties.adm4_psgc ?? "").trim();
+    const psgc = /^\d+$/.test(code) ? code.padStart(10, "0") : code;
+    if (!/^\d{10}$/.test(psgc)) problems.push(`a feature with code "${code}" is not a PSGC code`);
+    else if (rings.has(psgc)) problems.push(`${psgc} appears twice`);
+    else if (!names.has(psgc)) problems.push(`${psgc} is in the boundary file but not in the registry`);
+    else {
+      if (nameKey(String(f.properties.adm4_en ?? "")) !== nameKey(names.get(psgc)!)) problems.push(`${psgc}: the outline is named "${f.properties.adm4_en}" but the registry says "${names.get(psgc)}"`);
+      const parts = f.geometry.type === "Polygon" ? f.geometry.coordinates : f.geometry.coordinates.flat();
+      if (parts.length === 0 || parts.some((ring) => ring.length < 4)) problems.push(`${psgc} (${names.get(psgc)}): the outline is empty or has too few points`);
+      rings.set(psgc, parts);
+    }
+  }
+  const mine = barangays.filter((b) => b.townPsgc === town.psgc);
   const missing = mine.filter((b) => !rings.has(b.psgc)).map((b) => b.name);
-  if (missing.length) throw new Error(`${town.boundaryFile} has no outline for: ${missing.join(", ")}`);
+  if (missing.length) problems.push(`no outline for: ${missing.join(", ")}`);
+  if (problems.length) throw new Error(`${town.boundaryFile} does not match the registry: ${problems.join("; ")}`);
 
   const points = mine.flatMap((b) => rings.get(b.psgc)!.flat());
   const lons = points.map((p) => p[0]);
@@ -75,6 +113,12 @@ function build(townPsgc: string, barangays: readonly Barangay[]): { outlines: Ou
     })),
   };
   return { outlines, project: (lat, lon) => [x(lon), y(lat)] };
+}
+
+function build(townPsgc: string, barangays: readonly Barangay[]): { outlines: Outlines; project: Projector } {
+  const town = loadTowns().find((t) => t.psgc === townPsgc);
+  if (!town) throw new AppError(404, "No outlines are stored for this town.");
+  return buildOutlines(town, barangays, fs.readFileSync(path.join(REGISTRY_DIR, "..", path.basename(town.boundaryFile)), "utf8"));
 }
 
 /** Read once per town: the files do not change while the app runs. */
