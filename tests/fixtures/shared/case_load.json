@@ -85,6 +85,14 @@
       }
     },
     {
+      "title": "one purok written two ways is the same row twice",
+      "missing_rows": "zero",
+      "text": "week,barangay,purok,cases\n2026-W45,Alcala,Purok 1,1\n2026-W45,Alcala,  purok   1 ,2\n",
+      "expected": {
+        "problems": 1
+      }
+    },
+    {
       "title": "a missing row is refused",
       "missing_rows": "error",
       "text": "week,barangay,cases\n2026-W45,Alcala,1\n",

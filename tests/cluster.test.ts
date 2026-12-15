@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clusterStatus } from "../src/services/scoring/cluster";
+import { addPurokCases, clusterStatus } from "../src/services/scoring/cluster";
 
 // The same eight weeks as model/tests/test_replay.py: weeks 0, 4 and 6 have puroks, the others a total only.
 const total = new Map([2, 2, 0, 3, 3, 1, 1, 1].map((n, week) => [week, n]));
@@ -54,5 +54,13 @@ describe("confirming by count", () => {
   it("leaves it possible where the number of puroks is unknown or plainly wrong", () => {
     expect(at(3, 4, undefined)).toEqual([0, false, true, false, false]);
     expect(at(3, 4, 3, 4)).toEqual([0, false, true, false, false]); // four names used, three registered
+  });
+});
+
+describe("purok names", () => {
+  it("adds up one purok written in other letter case or with extra spaces, and no other variant", () => {
+    const by = new Map<string, Map<number, number>>();
+    for (const [name, cases] of [["Purok 1", 1], ["PUROK  1", 1], [" purok 1 ", 1], ["1", 2]] as const) addPurokCases(by, name, 0, cases);
+    expect([...by].map(([name, weeks]) => [name, weeks.get(0)])).toEqual([["purok 1", 3], ["1", 2]]);
   });
 });

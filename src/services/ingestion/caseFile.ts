@@ -7,6 +7,7 @@
 
 import type { Barangay } from "../../registry/barangays";
 import { TownNames } from "../../registry/names";
+import { purokKey } from "../../registry/puroks";
 import type { Town } from "../../registry/towns";
 import type { WeekCalendar } from "../../registry/weekCalendar";
 import { findTown } from "../accounts";
@@ -112,7 +113,7 @@ export function readCaseFile(text: string, context: CaseFileContext): LoadedCase
   const seen = new Set<string>();
   const kinds = new Map<string, Set<boolean>>();
   for (const r of rows) {
-    const key = `${r.psgc}|${r.week}|${r.purok.toLowerCase()}`;
+    const key = `${r.psgc}|${r.week}|${purokKey(r.purok)}`;
     if (seen.has(key)) problems.push(`${r.week}, ${r.psgc}${r.purok ? `, ${r.purok}` : ""}: appears more than once`);
     seen.add(key);
     const at = `${r.week}, ${r.psgc}`;

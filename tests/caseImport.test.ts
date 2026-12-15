@@ -6,6 +6,7 @@ import { openDatabase } from "../src/db/connection";
 import { runMigrations } from "../src/db/migrate";
 import { loadBarangays, syncBarangays } from "../src/registry/barangays";
 import { TownNames, loadAliases } from "../src/registry/names";
+import { purokLookalikeKey } from "../src/registry/puroks";
 import { loadTowns } from "../src/registry/towns";
 import { WeekCalendar } from "../src/registry/weekCalendar";
 import { addOfficer } from "../src/services/accounts";
@@ -109,6 +110,41 @@ describe("storing a case file", () => {
     expect(() => setMissingRows(db, DARAGA, "zero")).toThrow(/already set/);
     setMissingRows(db, DARAGA, "zero", true);
     expect(importCases(db, officer, file(`${header}2026-W45,Alcala,1\n`), "SYNTHETIC").filledZeros).toBe(53);
+  });
+});
+
+describe("purok names", () => {
+  const puroks = "week,barangay,purok,cases\n";
+
+  it("names the barangay whose registered purok count is ignored, with stored names counted too", () => {
+    const { db, officer } = setup();
+    const purokCounts = new Map([["0500503001", 2], ["0500503002", 2]]);
+    const first = importCases(db, officer, file(`${puroks}2026-W45,Alcala,Purok 1,1\n2026-W45,Alcala,Purok 2,1\n2026-W45,Alobo,Purok 1,1\n`), "SYNTHETIC", { purokCounts });
+    expect(first.purokCountIgnored).toEqual([]);
+    // another spelling of purok 1 in other letter case and spacing is the same purok; purok 3 is a third one
+    const same = checkCases(db, officer, `${puroks}2026-W46,Alcala,  PUROK   1 ,1\n`, "SYNTHETIC", purokCounts);
+    expect(same.purokCountIgnored).toEqual([]);
+    const third = checkCases(db, officer, `${puroks}2026-W46,Alcala,Purok 3,1\n`, "SYNTHETIC", purokCounts);
+    expect(third.purokCountIgnored).toEqual([{ psgc: "0500503001", name: "Alcala", registered: 2, used: 3 }]);
+    expect(third.warnings.join()).toMatch(/Alcala: the registered number of puroks \(2\)/);
+  });
+
+  it("flags names that look alike, counts them apart, and ignores rows the file replaces", () => {
+    const { db, officer } = setup();
+    importCases(db, officer, file(`${puroks}2026-W45,Alcala,Purok 1,1\n`), "SYNTHETIC");
+    const check = checkCases(db, officer, `${puroks}2026-W46,Alcala,1,2\n2026-W46,Alobo,1A,1\n2026-W46,Alobo,1B,1\n`, "SYNTHETIC");
+    expect(check.purokLookalikes).toEqual([{ psgc: "0500503001", name: "Alcala", names: ["1", "Purok 1"] }]);
+    // the W45 spelling is replaced by the corrected week, so nothing is left to flag
+    const corrected = checkCases(db, officer, `${puroks}2026-W45,Alcala,1,1\n`, "SYNTHETIC");
+    expect(corrected.purokLookalikes).toEqual([]);
+  });
+
+  it("flags only a leading purok word, punctuation, spacing and leading zeros", () => {
+    for (const name of ["Purok 1", "prk. 1", "P-1", "P1", "Purok No. 1", "01", "Purok-01"]) expect(purokLookalikeKey(name)).toBe("1");
+    expect(["Purok 1A", "1 a"].map(purokLookalikeKey)).toEqual(["1a", "1a"]);
+    for (const name of ["Zone 1", "Purok I", "Proper", "Pag-asa", "10", "Purok"]) expect(purokLookalikeKey(name)).not.toBe("1");
+    expect(purokLookalikeKey("Purok")).toBe("purok");
+    expect(purokLookalikeKey("Proper")).toBe("proper");
   });
 });
 

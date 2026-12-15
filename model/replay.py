@@ -35,7 +35,7 @@ from model import ranking_metrics as rm
 from model.evaluate import _cell, _markdown, collect, town_ks
 from model.export import output_dirs
 from model.fairness import GROUPS, size_groups
-from model.puroks import load_purok_counts
+from model.puroks import load_purok_counts, purok_key
 from model.registry import load_registry
 from model.run_model import case_files, prepare, synthetic_case_file
 from model.splits import SplitSettings
@@ -242,11 +242,12 @@ def case_panel(data, calendar, codes: list[str], delay: int, purok_counts: dict[
     first: dict[tuple[int, str], int] = {}  # the week each purok name first appears
     for row in data.purok_weeks.itertuples(index=False):
         if row.psgc in column:
-            series = puroks.setdefault(column[row.psgc], {}).setdefault(row.purok, np.zeros(size))
+            name = purok_key(row.purok)
+            series = puroks.setdefault(column[row.psgc], {}).setdefault(name, np.zeros(size))
             series[calendar.index(row.week_label)] += row.cases
             week = calendar.index(row.week_label)
             recorded.setdefault(column[row.psgc], np.zeros(size, dtype=bool))[week] = True
-            key = (column[row.psgc], row.purok)
+            key = (column[row.psgc], name)
             first[key] = min(week, first.get(key, week))
     names: dict[int, np.ndarray] = {}  # how many purok names each barangay has used up to each week
     for (barangay, _), week in first.items():

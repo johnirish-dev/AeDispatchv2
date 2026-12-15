@@ -10,7 +10,7 @@ import { refreshWeather } from "../services/refresh";
 import { database, parseArgs, run } from "./common";
 
 const line = (r: QueueRow, i: number) =>
-  `${String(i + 1).padStart(3)}. ${r.name.padEnd(34)} ${r.probability === null ? "not scored" : r.probability.toFixed(4)}  ` +
+  `${String(i + 1).padStart(3)}. ${r.name.padEnd(34)} ${r.probability === null ? `not scored (${r.reason})` : r.probability.toFixed(4)}  ` +
   `${r.level === null ? "" : LEVELS[r.level]}${r.cluster ? "  confirmed cluster" : ""}${r.clusterByTotal ? ` (${BY_TOTAL_CLUSTER_TEXT})` : ""}${r.clusterByCount ? ` (${BY_COUNT_CLUSTER_TEXT}; barangay total ${r.total})` : ""}${r.possibleTotal === null ? "" : `  ${POSSIBLE_CLUSTER_TEXT} (barangay total ${r.possibleTotal})`}${r.newThisWeek ? "  new this week" : ""}`;
 
 run(async () => {

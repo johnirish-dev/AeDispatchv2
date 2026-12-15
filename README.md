@@ -45,6 +45,7 @@ npm run dev
 - **Weather:** `npm run weather -- status | urls | fetch`. With `WEATHER_FETCH=on` the app fetches the days after the last stored one when a finished week is missing, trying at most once a day. Stored days are never changed.
 - **Missing rows:** by default a barangay-week without a row in a case file means 0 cases, with a warning that says how many were filled. A town can be set once to refuse such files: `npm run town -- missing-rows --town NAME --value error`.
 - **Import screen:** the officer pages have Import Cases (a CSV of up to 10 MB). It shows what an import would do before it is made, and where stored counts would become 0 it lists those barangays and needs a tick-box.
+- **Dashboard and Priority Queue:** the officer's own town only, with exact counts. The dashboard shows the last seven stored days of weather (rain and mean temperature), confirmed and possible clusters, and the Tier 1 list with new entries apart from those listed the week before; the queue ranks every scored barangay. Every barangay without a score is listed with the reason. While a week cannot be scored, the clusters are still shown from the case file and the older scores are marked with their week.
 - **Clusters by count:** `data/registry/barangay_puroks.csv` holds the number of puroks per barangay, empty until it is filled, each with its source. Where it is filled, a possible cluster is confirmed when its cases cannot all fit with no purok above 2 (7 cases in 3 puroks, for example), labelled "confirmed by count; purok not recorded".
 - **One kind of data per database:** the first case import or model install sets REAL or SYNTHETIC. REAL cases are never scored with the SYNTHETIC model.
 - **Model files:** the team retrains and delivers a file; `npm run model -- install FILE` checks it and puts it in use, `npm run model -- rollback` goes back to the one before. Risk levels change only then.
@@ -92,7 +93,7 @@ week,municipality,barangay,purok,cases
 2026-W45,Legazpi,Arimbay,,1
 ```
 
-- `week` is a week label from the provisional week calendar. `barangay` is matched within its town. `purok` is optional. `cases` is a whole number, 0 or more.
+- `week` is a week label from the provisional week calendar. `barangay` is matched within its town. `purok` is optional. Purok names are matched ignoring letter case and extra spaces only, so "Purok 1" and "1" are two puroks; the import check of the app points out names that look alike, and a registered purok count smaller than the names in use. `cases` is a whole number, 0 or more.
 - **Town:** from the `municipality` column, or named when the file is loaded if it has no such column. With more than one town registered, a file that says neither is refused.
 - **Coverage:** completeness is checked only for the towns the file covers. A town without data is **unknown, never zero**. Files for different towns can have different date ranges, modes and delays and are then combined.
 - Every load states whether the file is `REAL` or `SYNTHETIC`. An optional `data_label` column must agree with it.

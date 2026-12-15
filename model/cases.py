@@ -42,6 +42,7 @@ from typing import Literal
 import pandas as pd
 
 from model.names import TownNames
+from model.puroks import purok_key
 from model.registry import Barangay
 from model.towns import Town, TownError, load_towns, match_town
 from model.week_calendar import CalendarError, WeekCalendar
@@ -338,7 +339,7 @@ def _check_rows(rows: list[tuple[str, str, str, int]]) -> list[str]:
     seen: set[tuple[str, str, str]] = set()
     kinds: dict[tuple[str, str], set[bool]] = {}
     for p, w, k, _ in rows:
-        key = (p, w, k.casefold())
+        key = (p, w, purok_key(k))
         if key in seen:
             problems.append(f"{w}, {p}{', ' + k if k else ''}: appears more than once")
         seen.add(key)

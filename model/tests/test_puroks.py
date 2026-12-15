@@ -3,7 +3,7 @@
 import pytest
 
 from model import paths
-from model.puroks import load_purok_counts
+from model.puroks import load_purok_counts, purok_key
 from model.registry import load_registry
 
 
@@ -21,3 +21,8 @@ def test_a_count_needs_its_source(tmp_path):
         file.write_text("psgc,name,purok_count,source\n" + bad + "\n", encoding="utf-8")
         with pytest.raises(ValueError):
             load_purok_counts(file)
+
+
+def test_a_name_is_grouped_without_letter_case_or_extra_spaces_only():
+    assert {purok_key(n) for n in ("Purok 1", " PUROK  1 ", "purok\t1")} == {"purok 1"}
+    assert purok_key("1") != purok_key("Purok 1")

@@ -8,9 +8,10 @@ import { addOfficer } from "../src/services/accounts";
 import { importCases } from "../src/services/caseImport";
 import { installModel } from "../src/services/modelInstall";
 import type { ModelFile } from "../src/services/modelInstall";
-import { clusterStatus } from "../src/services/scoring/cluster";
+import { addPurokCases, clusterStatus } from "../src/services/scoring/cluster";
 import { featuresAt } from "../src/services/scoring/features";
 import { levelOf, probability, tier1Level } from "../src/services/scoring/predict";
+import { townOverview } from "../src/services/scoring/overview";
 import { queueFor, scoreTown } from "../src/services/scoring/score";
 import { Day, StoredWeather, averageDaily, loadStoredWeather, weeklyWeather } from "../src/services/weather/daily";
 import { count, emptyDb } from "./helpers";
@@ -51,7 +52,7 @@ describe("the same results as the Python reference", () => {
         for (const [psgc, week, purok, n] of data.puroks) {
           cases.get(psgc)!.set(at(week), cases.get(psgc)!.get(at(week))! + n);
           const mine = puroks.get(psgc) ?? puroks.set(psgc, new Map()).get(psgc)!;
-          (mine.get(purok) ?? mine.set(purok, new Map()).get(purok)!).set(at(week), n);
+          addPurokCases(mine, purok, at(week), n);
         }
       }
       const origin = at(fixture.decision_week);
@@ -122,12 +123,14 @@ describe("scoring a town", () => {
     expect(queue.ranked).toHaveLength(54);
     expect(queue.ranked.map((r) => r.probability)).toEqual([...queue.ranked.map((r) => r.probability!)].sort((a, b) => b - a));
     // confirmed and possible clusters in one list, by priority, each marked; nothing is capped
-    expect(queue.clusters.map((r) => r.psgc).sort()).toEqual(["0500503001", "0500503003", "0500503004"]);
+    expect(queue.clusters.map((r) => r.psgc).sort()).toEqual(["0500503001", "0500503003", "0500503004", "0500503005"]);
     expect(queue.clusters[0].psgc).toBe("0500503003"); // the confirmed one first, whatever the others score
-    const rest = queue.clusters.slice(1).map((r) => r.probability!);
-    expect(rest).toEqual([...rest].sort((a, b) => b - a));
+    for (const confirmed of [true, false]) { // by probability within each group
+      const mine = queue.clusters.filter((r) => r.cluster === confirmed).map((r) => r.probability!);
+      expect(mine).toEqual([...mine].sort((a, b) => b - a));
+    }
     expect(queue.clusters.map((r) => r.psgc).every((p) => queue.tier1.some((r) => r.psgc === p))).toBe(true); // possible ones too
-    expect(queue.clusters.filter((r) => r.cluster).map((r) => r.psgc)).toEqual(["0500503003"]);
+    expect(queue.clusters.filter((r) => r.cluster).map((r) => r.psgc)).toEqual(["0500503003", "0500503005"]); // 005 writes one purok as "1A" and " 1a "
     expect(queue.clusters.find((r) => r.cluster)!.clusterByTotal).toBe(true); // it never reported puroks
     // puroks one week and only a total the next, or puroks long before: no confirmed cluster, so no team visit
     expect(queue.clusters.filter((r) => !r.cluster).map((r) => [r.psgc, r.possibleTotal]).sort()).toEqual([["0500503001", 4], ["0500503004", 4]]);
@@ -181,10 +184,41 @@ describe("scoring a town", () => {
     const result = scoreTown(db, DARAGA, { ...AT_NOW, stored: short });
     expect(result).toMatchObject({ status: "waiting_for_weather", week: "2026-W22", needs: "2026-W21", weatherTo: "2026-W20" });
     const listed = result.status === "waiting_for_weather" ? result.clusters : [];
-    expect(listed.map((c) => [c.psgc, c.confirmed]).sort()).toEqual([["0500503001", false], ["0500503003", true], ["0500503004", false]]);
+    expect(listed.map((c) => [c.psgc, c.confirmed]).sort()).toEqual([["0500503001", false], ["0500503003", true], ["0500503004", false], ["0500503005", true]]);
     expect(listed[0].psgc).toBe("0500503003"); // confirmed first, though the possible ones have more cases
-    expect(listed.slice(1).map((c) => c.total)).toEqual([4, 4]);
+    expect(listed.map((c) => c.confirmed)).toEqual([true, true, false, false]);
+    expect(listed.slice(2).map((c) => c.total)).toEqual([4, 4]);
     expect(count(db, "score_run")).toBe(0);
+  });
+
+  it("gives the screens the stored scores and the current clusters, without writing", () => {
+    const { db, officer } = setup();
+    expect(townOverview(db, DARAGA, AT_NOW)).toMatchObject({ problem: "no_cases", clusters: [], scores: null });
+    importCases(db, officer, { name: "a.csv", text: csv(DARAGA) }, "SYNTHETIC");
+    const short = { ...stored, series: new Map([...stored.series].map(([id, days]) => [id, days.filter((d) => d.date < "2026-05-18")])) };
+
+    // never scored, and the week cannot be: every cluster is unscored and says why
+    const waiting = townOverview(db, DARAGA, { ...AT_NOW, stored: short });
+    expect(waiting).toMatchObject({ problem: null, week: { label: "2026-W22" }, needsWeather: { label: "2026-W21" }, scores: null });
+    expect(waiting.clusters.map((c) => c.cluster)).toEqual([true, true, false, false]);
+    expect(waiting.clusters.every((c) => c.probability === null && /weather/.test(c.reason))).toBe(true);
+    expect(waiting.weather).toMatchObject({ to: "2026-05-17", from: "2026-05-11" });
+    expect(count(db, "score_run")).toBe(0);
+
+    // scored the week before only: those scores are marked as not current
+    scoreTown(db, DARAGA, { ...AT_NOW, week: "2026-W21" });
+    const stale = townOverview(db, DARAGA, { ...AT_NOW, stored: short });
+    expect(stale.scores).toMatchObject({ current: false, week: { label: "2026-W21" } });
+    expect(stale.clusters.every((c) => c.probability === null)).toBe(true);
+
+    // weather there but the week not scored yet
+    expect(townOverview(db, DARAGA, AT_NOW).clusters.every((c) => c.reason === "this week has not been scored yet")).toBe(true);
+
+    scoreTown(db, DARAGA, AT_NOW);
+    const done = townOverview(db, DARAGA, AT_NOW);
+    expect(done).toMatchObject({ needsWeather: null, scores: { current: true, week: { label: "2026-W22" } } });
+    expect(done.clusters).toEqual(queueFor(db, DARAGA)!.clusters);
+    expect(count(db, "score_run")).toBe(2);
   });
 
   it("lists a barangay it cannot score with the reason, never filling it in", () => {

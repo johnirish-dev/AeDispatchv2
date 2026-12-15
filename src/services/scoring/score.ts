@@ -11,7 +11,7 @@ import { WeekCalendar } from "../../registry/weekCalendar";
 import { activeModel, ActiveModel } from "../modelInstall";
 import { StoredWeather, loadStoredWeather, townWeather } from "../weather/daily";
 import { manilaToday } from "../weather/update";
-import { clusterStatus } from "./cluster";
+import { addPurokCases, clusterStatus } from "./cluster";
 import { FeatureInput, WEATHER_DELAY, featuresAt, weatherFeatures } from "./features";
 import { levelOf, probability, tier1Level } from "./predict";
 
@@ -47,13 +47,12 @@ function loadCases(db: Db, calendar: WeekCalendar): CaseData {
     at(data.importOf, r.psgc, () => new Set<number>()).add(r.import_id);
   }
   for (const r of db.prepare("SELECT psgc, week, purok, cases FROM current_purok_week").all() as { psgc: string; week: string; purok: string; cases: number }[]) {
-    const puroks = at(data.puroks, r.psgc, () => new Map<string, Map<number, number>>());
-    at(puroks, r.purok, () => new Map<number, number>()).set(order.get(r.week)!, r.cases);
+    addPurokCases(at(data.puroks, r.psgc, () => new Map<string, Map<number, number>>()), r.purok, order.get(r.week)!, r.cases);
   }
   return data;
 }
 
-interface Context {
+export interface Context {
   calendar: WeekCalendar;
   model: ActiveModel;
   delay: number;
@@ -64,15 +63,22 @@ interface Context {
 }
 
 /** Max Heap order: highest key first, equal ones by code. */
-function byPriority<T extends { psgc: string }>(rows: T[], key: (row: T) => number): T[] {
+export function byPriority<T extends { psgc: string }>(rows: T[], key: (row: T) => number): T[] {
   const heap = new MaxHeap();
   heap.build(rows.map((r) => ({ id: r.psgc, score: key(r) })));
   const by = new Map(rows.map((r) => [r.psgc, r]));
   return heap.topK(heap.size).map((e) => by.get(String(e.id))!);
 }
 
+/**
+ * The order of the cluster list: confirmed before possible; within each, by probability. A barangay
+ * without a score leads its group, most cases first, since nothing says it is lower.
+ */
+export const clusterOrder = (r: { cluster: boolean; probability: number | null; total: number | null }): number =>
+  (r.cluster ? 10 : 0) + (r.probability ?? 2 + (r.total ?? 0) / 1e6);
+
 /** Every barangay of the town at `origin`: score, level, cluster and whether it is on the list. */
-function evaluate(c: Context, origin: number) {
+export function evaluate(c: Context, origin: number) {
   const features = featuresAt(c.input, c.town, origin);
   return c.input.barangays
     .filter((b) => b.townPsgc === c.town)
@@ -90,7 +96,7 @@ function evaluate(c: Context, origin: number) {
 }
 
 /** The barangays on the list the week before: as stored if it was scored then, else worked out from the data. */
-function listedBefore(db: Db, c: Context, origin: number): Set<string> {
+export function listedBefore(db: Db, c: Context, origin: number): Set<string> {
   const run = db.prepare("SELECT id FROM score_run WHERE town_psgc = ? AND decision_week = ? ORDER BY id DESC LIMIT 1")
     .get(c.town, c.calendar.weeks[origin - 1].label) as { id: number } | undefined;
   if (!run) return new Set(evaluate(c, origin - 1).filter((r) => r.onList).map((r) => r.psgc));
@@ -106,7 +112,8 @@ function clustersOf(db: Db, runId: number): string {
   return clusterKey(db.prepare(`${select} score WHERE run_id = ? UNION ALL ${select} score_missing WHERE run_id = ?`).all(runId, runId) as Parameters<typeof clusterKey>[0]);
 }
 
-export function scoreTown(db: Db, townPsgc: string, options: ScoreOptions = {}): ScoreResult {
+/** What a town's decision week is worked out from. Reads only. */
+export function prepare(db: Db, townPsgc: string, options: ScoreOptions = {}) {
   const calendar = WeekCalendar.load();
   const model = activeModel(db);
   if (!model) throw new AppError(409, "No model is installed: npm run model -- install FILE.");
@@ -131,6 +138,11 @@ export function scoreTown(db: Db, townPsgc: string, options: ScoreOptions = {}):
   const week = calendar.weeks[origin].label;
   // the last week this run can use: later weeks in the file were not known at the decision week
   const casesTo = calendar.weeks[Math.min(lastCases, origin - delay)].label;
+  return { context, calendar, model, data, input, weather, stored, origin, week, casesTo };
+}
+
+export function scoreTown(db: Db, townPsgc: string, options: ScoreOptions = {}): ScoreResult {
+  const { context, calendar, model, data, input, weather, origin, week, casesTo } = prepare(db, townPsgc, options);
 
   if (!weatherFeatures(weather, origin)) {
     // no run is stored, so the last scores stay; clusters need no weather and are still reported
@@ -140,7 +152,7 @@ export function scoreTown(db: Db, townPsgc: string, options: ScoreOptions = {}):
       status: "waiting_for_weather", week, casesTo,
       weatherTo: complete.length ? calendar.weeks[Math.max(...complete)].label : "none",
       needs: calendar.weeks[origin - WEATHER_DELAY].label,
-      clusters: byPriority(found, (r) => (r.cluster ? 1e6 : 0) + r.total)
+      clusters: byPriority(found, clusterOrder)
         .map((r) => ({ psgc: r.psgc, confirmed: r.cluster, count: r.count, total: r.total, byTotal: r.byTotal, byCount: r.byCount })),
     };
   }
@@ -214,9 +226,9 @@ export interface Queue {
   notScored: QueueRow[];
 }
 
-/** The latest week's latest run of the town, or nothing if it was never scored. */
-export function queueFor(db: Db, townPsgc: string): Queue | undefined {
-  const run = db.prepare("SELECT * FROM score_run WHERE town_psgc = ? ORDER BY decision_week DESC, id DESC LIMIT 1").get(townPsgc) as
+/** The latest run of `week`, else of the latest scored week; nothing if the town was never scored. */
+export function queueFor(db: Db, townPsgc: string, week = ""): Queue | undefined {
+  const run = db.prepare("SELECT * FROM score_run WHERE town_psgc = ? ORDER BY decision_week = ? DESC, decision_week DESC, id DESC LIMIT 1").get(townPsgc, week) as
     | { id: number; decision_week: string; last_case_week: string; last_weather_week: string }
     | undefined;
   if (!run) return undefined;
@@ -230,7 +242,7 @@ export function queueFor(db: Db, townPsgc: string): Queue | undefined {
   const listed = (r: Stored) => r.cluster === 1 || r.possible_total !== null;
   // Highest probability first; a confirmed or possible cluster without a score goes to the front.
   const ordered = byPriority(rows, (r) => r.probability ?? (listed(r) ? 2 : -1));
-  const clusters = byPriority(rows.filter(listed), (r) => (r.cluster === 1 ? 10 : 0) + (r.probability ?? 2 + (r.window_total ?? 0) / 1e6));
+  const clusters = byPriority(rows.filter(listed), (r) => clusterOrder({ cluster: r.cluster === 1, probability: r.probability, total: r.window_total }));
   const row = (r: Stored): QueueRow => ({
     psgc: r.psgc, name: r.name, probability: r.probability, level: r.level, cluster: r.cluster === 1, newThisWeek: r.new_this_week === 1, reason: r.reason, possibleTotal: r.possible_total, clusterByTotal: r.by_total === 1, clusterByCount: r.by_count === 1, total: r.window_total,
   });

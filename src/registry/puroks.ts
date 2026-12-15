@@ -7,6 +7,19 @@ import { REGISTRY_DIR, readTable } from "./files";
 
 export const PUROK_COUNTS_FILE = path.join(REGISTRY_DIR, "barangay_puroks.csv");
 
+/** The name a purok is grouped by: letter case and extra spaces do not count. No other variant is guessed. */
+export const purokKey = (name: string): string => name.trim().replace(/\s+/g, " ").toLowerCase();
+
+/**
+ * For warnings only, never for grouping: names that differ only by a leading "Purok", "Prk", "Pur", "P"
+ * or "No.", punctuation, spacing or leading zeros give the same text here ("Purok 1", "P-01", "1").
+ */
+export function purokLookalikeKey(name: string): string {
+  const words = purokKey(name.replace(/[.#_-]/g, " "));
+  const bare = words.replace(/^(?:(?:purok|prk|pur|p|number|no)(?=\s|\d|$)\s*)+/, "").replace(/\s+/g, "").replace(/^0+(?=\d)/, "");
+  return bare || words;
+}
+
 /** PSGC -> number of puroks, for the barangays where it is filled. */
 export function loadPurokCounts(file: string = PUROK_COUNTS_FILE): Map<string, number> {
   const out = new Map<string, number>();

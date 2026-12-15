@@ -742,3 +742,26 @@ a.house { color: inherit; text-decoration: none; }
 @media (max-width: 900px) { .import { grid-template-columns: minmax(0, 1fr); } }
 .import .list { margin-top: var(--s-3); }
 .import .list__title, .import .list__sub { white-space: normal; overflow-wrap: anywhere; }
+
+/* ---------- dashboard and priority queue ---------- */
+.credit { margin-top: var(--s-1); color: var(--muted); font-size: var(--fs-xs); }
+.dash .side { align-content: start; min-width: 0; }
+.group + .group { margin-top: var(--s-5); }
+.group__title { margin-bottom: var(--s-2); font-size: var(--fs-md); font-weight: 600; }
+.quiet { margin-bottom: var(--s-3); font-size: var(--fs-lg); font-weight: 500; }
+.quiet:last-child { margin-bottom: 0; }
+.marks { display: inline-flex; flex-wrap: wrap; gap: var(--s-1); }
+.list--wrap .list__item { flex-wrap: wrap; justify-content: space-between; }
+.list--wrap .list__title, .list--wrap .list__sub { white-space: normal; overflow-wrap: anywhere; }
+.list--wrap .list__text { gap: var(--s-1); }
+.reasons { display: grid; gap: var(--s-3); }
+.reasons dt { font-weight: 600; }
+.reasons dd { margin: var(--s-1) 0 0; color: var(--muted); }
+.status-note { display: block; margin-top: var(--s-1); color: var(--muted); font-size: var(--fs-xs); }
+.rank { color: var(--muted); font-variant-numeric: tabular-nums; }
+.card-only { display: none; color: var(--muted); }
+@media (max-width: 1099px) { .dash { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 699px) {
+  .card-only { display: inline; }
+  .temp { flex-wrap: wrap; white-space: normal; border-radius: var(--r-md); }
+}

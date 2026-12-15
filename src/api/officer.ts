@@ -10,6 +10,7 @@ import { loadTowns } from "../registry/towns";
 import { checkCases, fileLabel, importCases, missingRowsOf } from "../services/caseImport";
 import { databaseLabel } from "../services/dataLabel";
 import { CaseFileError } from "../services/ingestion/caseFile";
+import { townOverview } from "../services/scoring/overview";
 import { scoreTown } from "../services/scoring/score";
 
 export const MAX_CASE_FILE = "10mb"; // for the two import routes only; everything else stays at 2 MB
@@ -38,6 +39,12 @@ export function officerRoutes(db: Db): Router {
   const router = Router();
   const csv = express.text({ type: "text/csv", limit: MAX_CASE_FILE });
   const officerOf = (req: Request) => ({ id: req.officer!.id, townPsgc: req.officer!.townPsgc });
+
+  // the dashboard and the priority queue; reads only, and only the officer's own town
+  router.get("/overview", (req, res) => {
+    const psgc = req.officer!.townPsgc;
+    res.json({ town: { psgc, name: loadTowns().find((t) => t.psgc === psgc)?.name }, ...townOverview(db, psgc) });
+  });
 
   router.get("/cases", (req, res) => {
     const town = req.officer!.townPsgc;

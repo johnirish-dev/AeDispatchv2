@@ -14,6 +14,11 @@ from model import paths
 COLUMNS = ["psgc", "name", "purok_count", "source"]
 
 
+def purok_key(name: str) -> str:
+    """The name a purok is grouped by: letter case and extra spaces do not count. No other variant is guessed."""
+    return " ".join(name.split()).lower()
+
+
 def load_purok_counts(path: str | Path = paths.PUROK_COUNTS) -> dict[str, int]:
     """PSGC -> number of puroks, for the barangays where it is filled."""
     out: dict[str, int] = {}

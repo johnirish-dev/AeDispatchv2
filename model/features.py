@@ -34,6 +34,7 @@ import numpy as np
 import pandas as pd
 
 from model.cases import CaseData
+from model.puroks import purok_key
 from model.registry import Barangay
 from model.spatial import Adjacency
 from model.week_calendar import WeekCalendar
@@ -180,7 +181,9 @@ def _purok_counts(data: CaseData, calendar: WeekCalendar, codes: list[str]) -> d
         raise FeatureError(f'the "purok" label needs purok rows for every barangay; {len(without)} have none (for example {without[0]})')
     counts: dict = {}
     for row in puroks.itertuples(index=False):
-        counts.setdefault((row.psgc, row.purok), {})[calendar.index(row.week_label)] = row.cases
+        weeks = counts.setdefault((row.psgc, purok_key(row.purok)), {})
+        week = calendar.index(row.week_label)
+        weeks[week] = weeks.get(week, 0) + row.cases
     return counts
 
 

@@ -74,6 +74,9 @@ def _counts(codes: list[str], weeks: list[str], town: str) -> tuple[list, list]:
                 elif w == len(weeks) - 1:
                     totals.append([code, week, 4])
                 continue
+            if town == DARAGA and i == 4 and w >= 16:  # one purok written two ways: together they make 3
+                puroks.append([code, week, "1A" if w < len(weeks) - 1 else " 1a ", 2 if w < len(weeks) - 1 else 1])
+                continue
             if town == DARAGA and i == 2 and w >= 18:  # a barangay with a clear cluster and a high score
                 n = 6
             if n:

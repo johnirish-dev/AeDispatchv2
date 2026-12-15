@@ -29,6 +29,7 @@ export const strings = {
     // Only pages that exist are listed. Later stages add theirs.
     nav: [
       { key: "overview", label: "Dashboard", href: "/officer/", group: "menu" },
+      { key: "queue", label: "Priority Queue", href: "/officer/queue.html", group: "menu" },
       { key: "import", label: "Import Cases", href: "/officer/import.html", group: "menu" },
     ],
 
@@ -50,11 +51,101 @@ export const strings = {
       hidePassword: "Hide password",
     },
 
-    overview: {
-      title: "Dashboard",
+    // the dashboard and the priority queue
+    shared: {
+      loading: "Loading…",
+      levels: ["Low", "Moderate", "Elevated", "High"],
+      notScored: "Not scored",
+      week: (label, from, to) => `${label} (${from} to ${to})`,
+      weekLine: (week, casesTo) => `Week ${week}. Cases up to ${casesTo}.`,
+      waiting: (week, needs, end) => `Scores for ${week} are waiting for the weather of ${needs} (up to ${end}). Clusters need no weather and are current.`,
+      notScoredYet: (week) => `${week} has not been scored yet. The clusters are current.`,
+      noModel: "No model is installed yet, so nothing can be shown.",
+      noCases: "No case file has been imported for your town yet.",
+      confirmed: "Confirmed cluster",
+      possible: "Possible cluster",
+      // the three labels of the cluster rule (src/services/scoring/cluster.ts)
+      possibleWhy: "purok not recorded for some cases",
+      byTotal: "based on the barangay total; purok not recorded",
+      byCount: "confirmed by count; purok not recorded",
+      total: (n) => `${n} ${n === 1 ? "case" : "cases"} in the barangay in the 2 latest weeks`,
+      new: "New this week",
+      still: "Still recommended",
+      // for scores of an earlier week, so nothing reads as this week's
+      newThen: "New that week",
+      stillThen: "Still recommended then",
+      reason: (why) => `Not scored: ${why}.`,
+      clustersTitle: (week) => `Clusters in ${week}`,
+      clustersNote: "Confirmed first, then possible. The officer decides which to visit, if any.",
+      noClusters: "No confirmed or possible cluster.",
     },
 
-    placeholder: { built: "This page is built in a later stage." },
+    overview: {
+      title: "Dashboard",
+      loadError: "The dashboard could not be loaded.",
+      weatherTitle: (from, to) => `Weather measured from ${from} to ${to}`,
+      weatherPeriod: (to) => `7 days to ${to}`,
+      weatherTemp: (c) => `${c} °C`,
+      weatherTempNote: "mean",
+      weatherRain: (mm) => `${mm} mm`,
+      weatherRainNote: "rain",
+      weatherNone: "No weather is stored.",
+      weatherUpdated: (date) => `Weather updated up to ${date}.`,
+      weatherCredit: "Weather data by Open-Meteo.com (ERA5), CC BY 4.0, averaged over two grid points. Contains modified Copernicus Climate Change Service information (ERA5).",
+      viewQueue: "Priority Queue",
+      stats: {
+        label: "Summary",
+        confirmed: "Confirmed clusters",
+        possible: "Possible clusters",
+        fresh: "New on the list",
+        still: "Still recommended",
+        fromCases: "From the case file",
+        freshNote: "Not listed the week before",
+        stillNote: "Listed the week before too",
+        waiting: "Waiting for scores",
+      },
+      quiet: (missing) =>
+        missing ? `No scored barangay is above Low this week. ${missing} could not be scored.` : "No barangay is above Low this week.",
+      none: (moderate, missing) =>
+        `No barangay is recommended this week.${moderate ? ` ${moderate} ${moderate === 1 ? "is" : "are"} Moderate.` : ""}${missing ? ` ${missing} could not be scored.` : ""}`,
+      nothingScored: (week) => `No barangay could be scored in ${week}.`,
+      quietThen: (week, missing) =>
+        missing ? `No scored barangay was above Low in ${week}. ${missing} could not be scored.` : `No barangay was above Low in ${week}.`,
+      noneThen: (week, moderate, missing) =>
+        `No barangay was recommended in ${week}.${moderate ? ` ${moderate} ${moderate === 1 ? "was" : "were"} Moderate.` : ""}${missing ? ` ${missing} could not be scored.` : ""}`,
+      recommended: {
+        title: (week) => `Recommended in ${week}`,
+        lastTitle: (week) => `Last Scores: ${week}`,
+        note: "Tier 1: Elevated or High by the model, or with a confirmed or possible cluster.",
+        lastNote: (casesTo) => `What was recommended then, from cases up to ${casesTo}.`,
+        fresh: (n) => `New this week (${n})`,
+        still: (n) => `Still recommended (${n})`,
+        freshThen: (n) => `New that week (${n})`,
+        stillThen: (n) => `Still recommended then (${n})`,
+        never: "No week has been scored yet. The clusters are listed from the case file.",
+      },
+      notScoredTitle: (n) => `Not Scored (${n})`,
+    },
+
+    queue: {
+      title: "Priority Queue",
+      loadError: "The queue could not be loaded.",
+      rankedTitle: (week) => `Ranked for ${week}`,
+      lastTitle: (week) => `Last Scores: ${week}`,
+      scoreNote: "Highest score first. The score (0 to 1) is the model's and only orders the list; the levels come from fixed cut-offs.",
+      lastNote: (casesTo) => `The ranking made then, from cases up to ${casesTo}. Its cluster marks are of that week.`,
+      search: "Search barangay",
+      searchLabel: "Search by barangay name",
+      matches: (n) => `${n} ${n === 1 ? "barangay" : "barangays"} found`,
+      noMatch: "No barangay matches.",
+      nothingScored: (week) => `No barangay could be scored in ${week}, so there is no ranking.`,
+      never: "No week has been scored yet.",
+      caption: (week) => `Barangays ranked for ${week}`,
+      columns: { barangay: "Barangay", risk: "Risk", score: "Score", status: "Status", reason: "Reason" },
+      score: "Score",
+      notScoredTitle: (n, week) => `Not Scored in ${week} (${n})`,
+      notScoredCaption: "Barangays without a score, and why",
+    },
 
     import: {
       title: "Import Cases",
@@ -92,6 +183,10 @@ export const strings = {
       week: "Week",
       storedNow: "Stored now",
       zeroedConfirm: "Set these counts to 0",
+      purokTitle: "Check the purok names",
+      purokIgnored: (name, registered, used) =>
+        `${name}: the registered number of puroks (${registered}) is smaller than the ${used} purok names in the cases, so it is not used. Ask for the registered number to be corrected.`,
+      purokLookalike: (name, names) => `${name}: ${names.map((n) => `“${n}”`).join(" and ")} are counted as different puroks. If they are one, write it the same way in every row.`,
       importButton: "Import",
       importing: "Importing…",
       imported: (weeks) => `Imported ${weeks}.`,

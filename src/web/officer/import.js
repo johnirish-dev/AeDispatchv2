@@ -128,9 +128,14 @@ function showCheck(c) {
     table(t.zeroedCaption, [[t.barangay], [t.week], [t.storedNow, true]], c.zeroedList.map((z) => [z.name, [z.week], [z.cases, true]])),
     h("label", { class: "check" }, h("input", { type: "checkbox", onchange: (e) => (importButton.disabled = !e.target.checked) }), t.zeroedConfirm),
   ];
+  const puroks = [
+    ...(c.purokCountIgnored ?? []).map((p) => t.purokIgnored(p.name, p.registered, p.used)),
+    ...(c.purokLookalikes ?? []).map((p) => t.purokLookalike(p.name, p.names)),
+  ];
   clear(result).append(
     h("h2", {}, t.summaryTitle),
     h("dl", { class: "import__facts" }, ...facts.map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, String(value))))),
+    ...(puroks.length ? [h("h3", {}, t.purokTitle), h("ul", { class: "file__warnings" }, ...puroks.map((text) => h("li", {}, text)))] : []),
     ...zeroed,
     h("div", { class: "import__actions" }, importButton),
   );

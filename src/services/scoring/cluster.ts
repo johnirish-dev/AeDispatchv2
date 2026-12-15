@@ -6,6 +6,8 @@
 // if the cases cannot all fit with no purok above 2, counting those already recorded, one purok has
 // reached 3. The app lists both kinds for the officer and sends no one.
 
+import { purokKey } from "../../registry/puroks";
+
 export const CLUSTER_MIN_CASES = 3;
 export const CLUSTER_WEEKS = 2;
 
@@ -26,6 +28,13 @@ export interface ClusterStatus {
   byTotal: boolean;
   /** Confirmed by counting: the cases cannot fit the registered puroks without one reaching 3. */
   byCount: boolean;
+}
+
+/** Adds a purok's cases under its name without letter case or extra spaces, as model/replay.py does. */
+export function addPurokCases(puroks: Map<string, Map<number, number>>, purok: string, week: number, cases: number): void {
+  const key = purokKey(purok);
+  const byWeek = puroks.get(key) ?? puroks.set(key, new Map()).get(key)!;
+  byWeek.set(week, (byWeek.get(week) ?? 0) + cases);
 }
 
 /**

@@ -1,7 +1,10 @@
+import fs from "node:fs";
+import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createStaff } from "../src/db/repositories/userRepo";
 import { hashPassword } from "../src/db/security";
 import { loadBarangays, syncBarangays } from "../src/registry/barangays";
+import { installModel } from "../src/services/modelInstall";
 import { Api, Client, startApi, TEST_PASSWORD } from "./apiHelpers";
 
 // The officer routes: signed in only, and only the officer's own town.
@@ -79,5 +82,56 @@ describe("case import over the API", () => {
 
   it("refuses a file that is not sent as text/csv", async () => {
     expect((await daraga.post("/api/officer/cases/check", { text: HEADER })).status).toBe(400);
+  });
+});
+
+describe("the dashboard and queue over the API", () => {
+  const DARAGA = "0500503000";
+  const LEGAZPI = "0500506000";
+  const barangays = loadBarangays();
+  let api: Api;
+  let daraga: Client;
+  let legazpi: Client;
+
+  /** SYNTHETIC: eight weeks for every barangay of a town, with a cluster in its first two. */
+  const file = (town: string) => {
+    const mine = barangays.filter((b) => b.townPsgc === town);
+    const weeks = Array.from({ length: 12 }, (_, i) => `2026-W${String(i + 9).padStart(2, "0")}`);
+    return HEADER + weeks.flatMap((w) => mine.map((b, i) => `${w},"${b.name}",${w === "2026-W20" && i < 2 ? 4 : 0}`)).join("\n") + "\n";
+  };
+
+  beforeAll(async () => {
+    api = await startApi();
+    syncBarangays(api.db, barangays);
+    createStaff(api.db, { username: "ana", displayName: "Ana (test)", passwordHash: hashPassword(TEST_PASSWORD), townPsgc: LEGAZPI });
+    installModel(api.db, fs.readFileSync(path.join(__dirname, "..", "data", "models", "SYNTHETIC_model.json"), "utf8"));
+    daraga = await api.officer();
+    legazpi = api.client();
+    await legazpi.post("/api/auth/login", { username: "ana", password: TEST_PASSWORD });
+  });
+  afterAll(() => api.close());
+
+  it("is for signed-in officers only", async () => {
+    expect((await api.client().get("/api/officer/overview")).status).toBe(401);
+  });
+
+  it("shows each officer only their own town, whatever the request says, and writes nothing", async () => {
+    for (const [client, town] of [[daraga, DARAGA], [legazpi, LEGAZPI]] as const) {
+      await client.request("POST", "/api/officer/cases/import?label=SYNTHETIC&name=a.csv", file(town), csv);
+    }
+    const runs = () => (api.db.prepare("SELECT COUNT(*) AS n FROM score_run").get() as { n: number }).n;
+    const before = runs();
+    expect(before).toBeGreaterThan(0);
+    for (const [client, town, other] of [[daraga, DARAGA, LEGAZPI], [legazpi, LEGAZPI, DARAGA]] as const) {
+      const res = await client.get(`/api/officer/overview?town=${other}&townPsgc=${other}`);
+      expect(res.status).toBe(200);
+      expect(res.body.town.psgc).toBe(town);
+      const own = new Set(barangays.filter((b) => b.townPsgc === town).map((b) => b.psgc));
+      const rows = [...res.body.clusters, ...res.body.scores.tier1, ...res.body.scores.ranked, ...res.body.scores.notScored];
+      expect(res.body.clusters.length).toBe(2);
+      expect(rows.length).toBeGreaterThan(own.size - 1);
+      expect(rows.filter((r: { psgc: string }) => !own.has(r.psgc))).toEqual([]);
+    }
+    expect(runs()).toBe(before);
   });
 });

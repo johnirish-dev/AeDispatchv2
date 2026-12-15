@@ -32,6 +32,8 @@ CASES = {
         "2026-W45,Alcala,,1,REAL\n"),
     "the same row twice, and a total beside puroks": ("sparse", "week,barangay,purok,cases\n"
         "2026-W45,Alcala,,1\n2026-W45,Alcala,,2\n2026-W46,Alcala,,1\n2026-W46,Alcala,Purok 1,1\n"),
+    "one purok written two ways is the same row twice": ("sparse", "week,barangay,purok,cases\n"
+        "2026-W45,Alcala,Purok 1,1\n2026-W45,Alcala,  purok   1 ,2\n"),
     "a missing row is refused": ("complete", "week,barangay,cases\n2026-W45,Alcala,1\n"),
     "an unknown column": ("sparse", "week,barangay,cases,name\n2026-W45,Alcala,1,x\n"),
     "no rows": ("sparse", "week,barangay,cases\n"),
