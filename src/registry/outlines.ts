@@ -1,5 +1,6 @@
 // The barangay outlines of one town for the cluster map: the town's boundary file in data/, turned into
-// metres on one flat local scale (enough across a town), with the registry's centroids on the same scale.
+// metres on one flat local scale (enough across a town), with each barangay's label point (the place its
+// bubble is drawn, always inside its outline; see labelPoints.ts) on the same scale.
 // x runs east and y south, from the town's north-west corner, so they can be drawn in an SVG as they are.
 
 import { createHash } from "node:crypto";
@@ -8,6 +9,7 @@ import path from "node:path";
 import { AppError } from "../errors";
 import { Barangay, loadBarangays } from "./barangays";
 import { REGISTRY_DIR } from "./files";
+import { LabelPoint, loadLabelPoints } from "./labelPoints";
 import { nameKey } from "./names";
 import { Town, loadTowns } from "./towns";
 
@@ -25,6 +27,7 @@ export interface Outlines {
   attribution: string;
   width: number;
   height: number;
+  /** x and y: the barangay's label point, where its bubble is drawn. */
   barangays: { psgc: string; name: string; x: number; y: number; rings: Ring[] }[];
 }
 
@@ -70,7 +73,7 @@ export function distanceOutside(rings: readonly Ring[], x: number, y: number): n
  * that appears once and a name that agrees with the registry, no outline is empty, and every barangay of
  * the town has an outline. Stops, listing every problem, if not.
  */
-export function buildOutlines(town: Town, barangays: readonly Barangay[], raw: string): { outlines: Outlines; project: Projector } {
+export function buildOutlines(town: Town, barangays: readonly Barangay[], raw: string, labels: Map<string, LabelPoint> = loadLabelPoints(barangays)): { outlines: Outlines; project: Projector } {
   const problems: string[] = [];
   if (town.boundarySha256 && createHash("sha256").update(raw).digest("hex") !== town.boundarySha256) {
     throw new Error(`${town.boundaryFile} does not match the SHA-256 in towns.csv`);
@@ -108,7 +111,7 @@ export function buildOutlines(town: Town, barangays: readonly Barangay[], raw: s
     width: x(Math.max(...lons)),
     height: y(Math.min(...lats)),
     barangays: mine.map((b) => ({
-      psgc: b.psgc, name: b.name, x: x(b.lon), y: y(b.lat),
+      psgc: b.psgc, name: b.name, x: x(labels.get(b.psgc)!.lon), y: y(labels.get(b.psgc)!.lat),
       rings: rings.get(b.psgc)!.map((ring) => ring.map(([lon, lat]): [number, number] => [x(lon), y(lat)])),
     })),
   };

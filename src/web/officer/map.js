@@ -1,4 +1,4 @@
-// Cluster map: one bubble per barangay at its centroid over faint barangay outlines, zoom and pan by
+// Cluster map: one bubble per barangay at its label point (inside its outline) over faint barangay outlines, zoom and pan by
 // the SVG viewBox, the list beside it as the main way in, and a panel with the selected barangay's
 // puroks. The server decides everything shown on the map (levels, clusters, bins, standouts) and sends
 // no case count with it; this page only draws. The panel is the officer's own data and has exact counts.

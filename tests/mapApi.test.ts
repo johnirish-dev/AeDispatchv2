@@ -7,6 +7,7 @@ import { hashPassword } from "../src/db/security";
 import { loadNeighbours } from "../src/registry/adjacency";
 import { loadBarangays, syncBarangays } from "../src/registry/barangays";
 import { buildOutlines, distanceOutside, insideRings, townOutlines, townProjector } from "../src/registry/outlines";
+import { loadLabelPoints } from "../src/registry/labelPoints";
 import { loadTowns } from "../src/registry/towns";
 import { loadPurokLocations } from "../src/registry/purokLocations";
 import { installModel } from "../src/services/modelInstall";
@@ -19,8 +20,6 @@ vi.setConfig({ testTimeout: 30_000 });
 const DARAGA = "0500503000";
 const LEGAZPI = "0500506000";
 const barangays = loadBarangays();
-/** Barangays whose centroid lies outside their own simplified outline (a bubble then sits on a neighbour). */
-const KNOWN_CENTROIDS_OUTSIDE: string[] = ["Bgy. 52 - Matanag"];
 const daragaOwn = barangays.filter((b) => b.townPsgc === DARAGA);
 
 describe("the cluster map", () => {
@@ -268,11 +267,26 @@ describe("the cluster map", () => {
     expect(() => buildOutlines(open, barangays, broken((f) => f.pop()))).toThrow(/no outline for/);
   });
 
-  it("puts every barangay's centroid inside its own outline, except those listed", () => {
+  it("puts every barangay's label point (where its bubble is drawn) inside its own outline", () => {
     const outside = [LEGAZPI, DARAGA].flatMap((town) =>
       townOutlines(town).barangays.filter((b) => !insideRings(b.rings, b.x, b.y)).map((b) => b.name));
-    // a concave outline can hold its centroid outside it; this list is what the map is known to draw off-shape
-    expect(outside).toEqual(KNOWN_CENTROIDS_OUTSIDE);
+    expect(outside).toEqual([]);
+    // the registry centroid of Bgy. 52 - Matanag lies outside its outline, which is why the label points exist
+    const matanag = barangays.find((b) => b.name === "Bgy. 52 - Matanag")!;
+    const shape = townOutlines(LEGAZPI).barangays.find((b) => b.psgc === matanag.psgc)!;
+    const [cx, cy] = townProjector(LEGAZPI)(matanag.lat, matanag.lon);
+    expect(insideRings(shape.rings, cx, cy)).toBe(false);
+  });
+
+  it("reads the label points, and refuses a file that misses a barangay or has no source", () => {
+    expect(loadLabelPoints(barangays).size).toBe(barangays.length);
+    const file = path.join(os.tmpdir(), `labels_${process.pid}.csv`);
+    try {
+      fs.writeFileSync(file, `psgc,name,lat,lon,source\n${barangays[0].psgc},x,13.1,123.7,\n`);
+      expect(() => loadLabelPoints(barangays, file)).toThrow(/the source is empty.*no label point for/);
+    } finally {
+      fs.rmSync(file, { force: true });
+    }
   });
 
   it("gives each town its own outlines, on one scale with its centroids", async () => {
