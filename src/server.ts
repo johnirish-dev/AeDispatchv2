@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { SessionManager } from "./api/auth";
+import { listenSettings } from "./api/hosting";
 import { createApp } from "./app";
 import { openDatabase } from "./db/connection";
 import { runMigrations } from "./db/migrate";
@@ -14,6 +15,14 @@ const port = Number(process.env.PORT) || 3000;
 function fail(message: string): never {
   console.error(`\n${message}\n`);
   process.exit(1);
+}
+
+// Checked first, so a setting that is refused stops the app before anything else happens.
+let listen: ReturnType<typeof listenSettings>;
+try {
+  listen = listenSettings(process.env);
+} catch (err) {
+  fail((err as Error).message);
 }
 
 const db = openDatabase();
@@ -52,11 +61,10 @@ setInterval(() => void refreshNow(), 6 * 3_600_000);
 const app = createApp({
   db,
   // With no SESSION_SECRET a random one is made, which is fine because sessions live in memory.
-  sessions: new SessionManager(process.env.SESSION_SECRET || undefined),
+  sessions: new SessionManager(process.env.SESSION_SECRET || undefined, undefined, listen.https),
 });
 
-// This computer only, unless HOST says otherwise (a server would put it behind HTTPS).
-const host = process.env.HOST || "127.0.0.1";
-app.listen(port, host, () => {
+// This computer only, unless HOST says otherwise and HTTPS is in front (see hosting.ts).
+app.listen(port, listen.host, () => {
   console.log(`AeDispatch running on http://localhost:${port}`);
 });

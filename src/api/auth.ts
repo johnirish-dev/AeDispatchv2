@@ -16,6 +16,7 @@ import { AppError } from "../errors";
 import { loadTowns } from "../registry/towns";
 import { databaseLabel } from "../services/dataLabel";
 import * as v from "../validate";
+import { LoginLimit, PAUSE_MINUTES } from "./loginLimit";
 
 export const OFFICER_COOKIE = "aed_officer";
 const SESSION_HOURS = 8;
@@ -35,6 +36,8 @@ interface Session {
   kind: "officer";
   userId: number;
   user?: OfficerUser;
+  /** The account's password hash at sign-in: a changed password ends the session. */
+  passwordHash?: string;
   expiresAt: number;
   /** Until when the officer's password was last confirmed (see `confirm`). */
   confirmedUntil?: number;
@@ -64,7 +67,17 @@ export class SessionManager {
   constructor(
     private readonly secret: string = randomBytes(32).toString("hex"),
     private readonly clock: () => Date = () => new Date(),
+    /** Set when the app is reached over HTTPS: the cookie is then never sent over plain HTTP. */
+    private readonly secureCookie = false,
   ) {}
+
+  now(): number {
+    return this.clock().getTime();
+  }
+
+  private cookie(name: string, value: string, maxAge: number): string {
+    return `${name}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${this.secureCookie ? "; Secure" : ""}`;
+  }
 
   private sign(id: string): string {
     return createHmac("sha256", this.secret).update(id).digest("hex");
@@ -75,10 +88,7 @@ export class SessionManager {
     const id = randomBytes(24).toString("hex");
     const maxAgeMs = SESSION_HOURS * MS_HOUR;
     this.sessions.set(id, { ...session, expiresAt: this.clock().getTime() + maxAgeMs });
-    res.append(
-      "Set-Cookie",
-      `${cookieName}=${id}.${this.sign(id)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAgeMs / 1000}`,
-    );
+    res.append("Set-Cookie", this.cookie(cookieName, `${id}.${this.sign(id)}`, maxAgeMs / 1000));
   }
 
   /** The live session for this request's cookie, or undefined. */
@@ -117,7 +127,7 @@ export class SessionManager {
   end(req: Request, res: Response, cookieName: string): void {
     const raw = parseCookies(req.headers.cookie).get(cookieName);
     if (raw) this.sessions.delete(raw.split(".")[0]);
-    res.append("Set-Cookie", `${cookieName}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+    res.append("Set-Cookie", this.cookie(cookieName, "", 0));
   }
 }
 
@@ -126,9 +136,9 @@ export class SessionManager {
 export function requireOfficer(db: Db, sessions: SessionManager): RequestHandler {
   return (req, _res, next) => {
     const session = sessions.find(req, OFFICER_COOKIE, "officer");
-    // read again each time: an account disabled or moved by a command takes effect at once
+    // read again each time: an account disabled, moved or given a new password by a command takes effect at once
     const staff = session?.user && findStaffByUsername(db, session.user.username);
-    if (!session?.user || !staff?.active || !staff.townPsgc) return next(new AppError(401, "Sign in as a health officer."));
+    if (!session?.user || !staff?.active || !staff.townPsgc || staff.passwordHash !== session.passwordHash) return next(new AppError(401, "Sign in as a health officer."));
     req.officer = { ...session.user, townPsgc: staff.townPsgc };
     next();
   };
@@ -150,6 +160,18 @@ const DUMMY_HASH = hashPassword("not-a-real-password");
 
 export function authRoutes(db: Db, sessions: SessionManager): Router {
   const router = Router();
+  const limit = new LoginLimit(() => sessions.now());
+
+  /** Refused before the password is looked at, so guessing costs the server nothing while paused. */
+  const refuseWhilePaused = (username: string, req: Request) => {
+    if (limit.paused(username, req.ip ?? "")) throw new AppError(429, `Too many wrong passwords. Try again in ${PAUSE_MINUTES} minutes.`);
+  };
+  /** Logged with the account's name only: a mistyped username field can hold a password. */
+  const wrongPassword = (username: string, account: string | undefined, req: Request) => {
+    const who = account ? `"${account}"` : "an unknown username";
+    console.warn(`${new Date(sessions.now()).toISOString()} Wrong password for ${who}.`);
+    if (limit.failed(username, req.ip ?? "")) console.warn(`Sign-in is paused for ${PAUSE_MINUTES} minutes after repeated wrong passwords (last: ${who}).`);
+  };
 
   router.post("/login", (req, res) => {
     const body = v.bodyObject(req.body);
@@ -157,13 +179,18 @@ export function authRoutes(db: Db, sessions: SessionManager): Router {
     const password = typeof body.password === "string" ? body.password : "";
     if (username === "" || password === "") throw new AppError(400, "Enter a username and a password.");
 
+    refuseWhilePaused(username, req);
     const staff = findStaffByUsername(db, username);
     const ok = verifyPassword(password, staff ? staff.passwordHash : DUMMY_HASH);
-    if (!staff || !ok || !staff.active) throw new AppError(401, "Wrong username or password.");
+    if (!staff || !ok || !staff.active) {
+      wrongPassword(username, staff?.username, req);
+      throw new AppError(401, "Wrong username or password.");
+    }
+    limit.passed(username);
     if (!staff.townPsgc) throw new AppError(403, "This account has no town yet. Ask your administrator to set it.");
 
     const user: OfficerUser = { id: staff.id, username: staff.username, displayName: staff.displayName, role: staff.role, townPsgc: staff.townPsgc };
-    sessions.start(res, OFFICER_COOKIE, { kind: "officer", userId: staff.id, user });
+    sessions.start(res, OFFICER_COOKIE, { kind: "officer", userId: staff.id, user, passwordHash: staff.passwordHash });
     res.json({ user });
   });
 
@@ -172,8 +199,14 @@ export function authRoutes(db: Db, sessions: SessionManager): Router {
     const body = v.bodyObject(req.body);
     const password = typeof body.password === "string" ? body.password : "";
     if (password === "") throw new AppError(400, "Enter your password.");
-    const staff = findStaffByUsername(db, req.officer!.username);
-    if (!staff || !verifyPassword(password, staff.passwordHash)) throw new AppError(403, "Wrong password.");
+    const { username } = req.officer!;
+    refuseWhilePaused(username, req);
+    const staff = findStaffByUsername(db, username);
+    if (!staff || !verifyPassword(password, staff.passwordHash)) {
+      wrongPassword(username, staff?.username, req);
+      throw new AppError(403, "Wrong password.");
+    }
+    limit.passed(username);
     res.json({ ok: true, minutes: sessions.confirm(req) });
   });
 
