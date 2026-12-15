@@ -21,7 +21,9 @@ extreme) / (permutations + 1), doubled for a two-sided test.
 
 Caution: the local test is run once per barangay (54 times), so at the usual 0.05 level about
 three barangays will look significant by chance alone. Treat clusters as a prompt to look, not as
-proof. `cluster` has no multiple-testing correction. `q_value` and `stands_out` do correct for testing
+proof. Ties count as extreme: with mostly equal values, a simulated value equal to the observed one in
+exact arithmetic can differ from it in the last digits, and must not be taken as less extreme (before
+2026-12-16 the numpy path did, which made p-values too small where values repeat). `cluster` has no multiple-testing correction. `q_value` and `stands_out` do correct for testing
 every barangay at once (Benjamini-Hochberg false discovery rate), and are what the app's map shows.
 
 The app computes the same statistics in src/algorithms/moran.ts. numpy's random generator cannot be
@@ -44,7 +46,7 @@ PERMUTATIONS = 999
 PERMUTATION_SEED = 20261202
 ALPHA = 0.05
 MAP_PERMUTATIONS = 9999  # the app's map: the smallest p must be small enough to pass the correction
-TIE = 1e-12  # with `rand`: simulated values this close to the observed one count as equal to it
+TIE = 1e-12  # simulated values this close to the observed one count as equal to it (as extreme as it)
 
 Rand = Callable[[], float]
 
@@ -109,7 +111,7 @@ def _check(x: np.ndarray, w: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return z, row_standardised(w)
 
 
-def _pseudo_p(observed: float, centre: float, simulated: np.ndarray, tie: float = 0.0) -> float:
+def _pseudo_p(observed: float, centre: float, simulated: np.ndarray, tie: float = TIE) -> float:
     """One-sided pseudo p-value in the direction of the observed deviation, doubled and capped at 1."""
     if observed >= centre:
         extreme = int((simulated >= observed - tie).sum())
@@ -161,7 +163,7 @@ def _global_with(x: np.ndarray, w: np.ndarray, permutations: int, rand: Rand) ->
     return GlobalMoran(
         n=n, i=observed, expected=-1.0 / (n - 1), permutation_mean=mean, permutation_sd=sd,
         z_score=(observed - mean) / sd if sd > 0 else float("nan"),
-        p_value=_pseudo_p(observed, mean, np.array(simulated), TIE), permutations=permutations,
+        p_value=_pseudo_p(observed, mean, np.array(simulated)), permutations=permutations,
     )
 
 
@@ -205,7 +207,7 @@ def _local_p_with(x: np.ndarray, w: np.ndarray, permutations: int, rand: Rand) -
                 pool[j], pool[r] = pool[r], pool[j]
                 total += pool[j]
             simulated.append(z[i] * (total / k) / m2)
-        p_values.append(_pseudo_p(local[i], _total(simulated) / permutations, np.array(simulated), TIE))
+        p_values.append(_pseudo_p(local[i], _total(simulated) / permutations, np.array(simulated)))
     return z, lag, local, p_values
 
 

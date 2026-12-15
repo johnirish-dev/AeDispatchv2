@@ -1,4 +1,5 @@
 import json
+from math import comb
 
 import numpy as np
 import pytest
@@ -139,18 +140,19 @@ def test_quadrants_follow_the_value_and_its_neighbours():
     assert local_morans_i(y, w, permutations=9)["quadrant"].tolist()[4] == "Low-High"
 
 
-def test_the_smaller_block_of_similar_values_is_the_significant_cluster():
-    """With 24 high and 30 low places the high block stands out (High-High); with 30 high and 24 low the low block does.
-    A big group of ordinary values is not unusual, so the test finds clusters among the minority."""
+def test_equal_values_count_as_ties_so_rounding_cannot_make_a_block_look_significant():
+    """In a block of 4 high columns of 9, a place whose four neighbours are all high has the most extreme value it can
+    have. Its exact two-sided p is 2 * C(23,4) / C(53,4) = 0.060, so it is not significant at 0.05. Before ties were
+    counted, rounding decided whether a draw equal to it counted, and the test called nine such places clusters."""
     w = lattice(6, 9)
-    few_high = local_morans_i(np.tile(np.where(np.arange(9) < 4, 10.0, 0.0), 6), w)
-    assert set(few_high["cluster"]) <= {"High-High", "Low-Low", "Not significant"}
-    assert (few_high["cluster"] == "High-High").sum() >= 3
-    assert (few_high[few_high["cluster"] == "High-High"]["z"] > 0).all()
-    many_high = local_morans_i(np.tile(np.where(np.arange(9) < 5, 10.0, 0.0), 6), w)
-    assert (many_high["cluster"] == "Low-Low").sum() >= 3
-    assert (many_high[many_high["cluster"] == "Low-Low"]["z"] < 0).all()
-    assert few_high["p_value"].between(1 / 1000, 1).all()
+    x = np.tile(np.where(np.arange(9) < 4, 10.0, 0.0), 6)
+    local = local_morans_i(x, w, permutations=4999)
+    inside = 9 + 1  # second row, second column: all four neighbours are high
+    assert local["quadrant"][inside] == "High-High"
+    assert local["p_value"][inside] == pytest.approx(2 * comb(23, 4) / comb(53, 4), abs=0.02)
+    assert local["cluster"][inside] == "Not significant"
+    assert (local["cluster"] == "High-High").sum() <= 2
+    assert local["p_value"].between(1 / 5000, 1).all()
 
 
 def test_nothing_is_called_a_cluster_unless_p_is_at_most_alpha():

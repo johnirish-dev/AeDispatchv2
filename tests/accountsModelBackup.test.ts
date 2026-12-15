@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../src/db/connection";
 import { runMigrations } from "../src/db/migrate";
 import { findStaffByUsername } from "../src/db/repositories/userRepo";
@@ -13,6 +13,9 @@ import { databaseLabel } from "../src/services/dataLabel";
 import { activeModel, installModel, rollbackModel } from "../src/services/modelInstall";
 import { Api, TEST_PASSWORD, TEST_USERNAME, startApi } from "./apiHelpers";
 import { count, emptyDb } from "./helpers";
+
+// the backup tests load a whole town and take several seconds on a busy laptop
+vi.setConfig({ testTimeout: 30_000 });
 
 const MODEL = fs.readFileSync(path.join(__dirname, "..", "data", "models", "SYNTHETIC_model.json"), "utf8");
 const edited = (change: (m: Record<string, any>) => void) => { // eslint-disable-line @typescript-eslint/no-explicit-any

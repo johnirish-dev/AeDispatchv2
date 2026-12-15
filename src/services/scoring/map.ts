@@ -4,7 +4,7 @@
 // Privacy: no case count leaves here, and nothing it could be worked out from (no total, no rate, no
 // local Moran value). Recent cases are sent as a bin, with fewer than MIN_SHOWN cases as one bin.
 
-import { MAP_PERMUTATIONS, ALPHA, Quadrant, globalMoran, localMoran, untestable } from "../../algorithms/moran";
+import { MAP_PERMUTATIONS, ALPHA, globalMoran, localMoran, untestable } from "../../algorithms/moran";
 import type { Db } from "../../db/connection";
 import { AppError } from "../../errors";
 import { loadNeighbours } from "../../registry/adjacency";
@@ -15,10 +15,17 @@ import { QueueRow, queueFor } from "./score";
 
 /** A count below this is never shown (the privacy rules' minimum). */
 export const MIN_SHOWN = 3;
-/** Cases per 1,000 people over the two latest weeks: "low" under the first, "high" from the second. PROVISIONAL. */
-export const RATE_EDGES = [2, 5] as const;
+/** Cases per 1,000 people over the two latest weeks: "low" under this, "high" from it. */
+export const RATE_EDGE = 5;
 
-export type RateBin = "few" | "low" | "middle" | "high";
+/**
+ * "few": fewer than MIN_SHOWN cases. "some": MIN_SHOWN or more, where the barangay is so small that
+ * "low" would mean one exact number, so it is not split. "low" and "high": split at RATE_EDGE.
+ */
+export type RateBin = "few" | "some" | "low" | "high";
+
+/** What a local Moran result is called: a hot spot (high among high), or higher than its neighbours (high among low). */
+export type Standout = "hot_spot" | "higher_than_neighbours";
 
 export interface MapBarangay {
   psgc: string;
@@ -29,8 +36,8 @@ export interface MapBarangay {
   clusterByCount: boolean;
   /** null where the barangay's recent counts are not all known. */
   bin: RateBin | null;
-  /** Set where local Moran's I stands out after correcting for testing every barangay. Exploratory. */
-  standsOut: Quadrant | null;
+  /** Set where local Moran's I stands out after correcting for testing every barangay. Exploratory; lows are never marked. */
+  standsOut: Standout | null;
   /** Why there is no score; empty when there is one. */
   reason: string;
 }
@@ -45,7 +52,7 @@ export interface TownMap {
   weeks: string[];
   week: Week | null;
   casesTo: Week | null;
-  rateBins: { minShown: number; edges: readonly number[] };
+  rateBins: { minShown: number; edge: number };
   /** In the order of the priority queue: clusters without a score first, then by score. */
   barangays: MapBarangay[];
   pattern: TownPattern | null;
@@ -53,15 +60,22 @@ export interface TownMap {
 
 const countsKnown = (r: QueueRow) => r.total !== null && r.reason !== NO_COUNTS && r.reason !== MISSING_WEEK;
 
+/** The whole numbers of cases, from MIN_SHOWN up, that fall in "low" in a barangay of this size. */
+function lowCases(population: number): number {
+  let n = 0;
+  while ((MIN_SHOWN + n) * 1000 < RATE_EDGE * population) n++;
+  return n;
+}
+
 export function rateBin(total: number, population: number): RateBin {
   if (total < MIN_SHOWN) return "few";
-  const rate = (total / population) * 1000;
-  return rate < RATE_EDGES[0] ? "low" : rate < RATE_EDGES[1] ? "middle" : "high";
+  if (lowCases(population) === 1) return "some"; // "low" would give away the count
+  return total * 1000 < RATE_EDGE * population ? "low" : "high";
 }
 
 interface Pattern {
   town: TownPattern;
-  standsOut: Map<string, Quadrant>;
+  standsOut: Map<string, Standout>;
 }
 
 /** Moran's I of the town's case rates, with only its own barangays as neighbours. */
@@ -82,7 +96,9 @@ function patternOf(townPsgc: string, db: Db, rows: QueueRow[]): Pattern {
   const local = localMoran(x, near, { permutations: MAP_PERMUTATIONS });
   return {
     town: { testable: true, i: g.i, expected: g.expected, p: g.p, similar: g.p <= ALPHA && g.i > g.expected },
-    standsOut: new Map(local.flatMap((r, i) => (r.q <= ALPHA ? [[mine[i].psgc, r.quadrant] as const] : []))),
+    // every barangay was tested, so the correction counts all of them; only the high ones are named
+    standsOut: new Map(local.flatMap((r, i): [string, Standout][] =>
+      r.q > ALPHA ? [] : r.quadrant === "High-High" ? [[mine[i].psgc, "hot_spot"]] : r.quadrant === "High-Low" ? [[mine[i].psgc, "higher_than_neighbours"]] : [])),
   };
 }
 
@@ -91,7 +107,7 @@ const patterns = new WeakMap<Db, Map<number, Pattern>>();
 
 export function townMap(db: Db, townPsgc: string, week = ""): TownMap {
   const weeks = (db.prepare("SELECT DISTINCT decision_week AS week FROM score_run WHERE town_psgc = ? ORDER BY decision_week DESC").all(townPsgc) as { week: string }[]).map((r) => r.week);
-  const rateBins = { minShown: MIN_SHOWN, edges: RATE_EDGES };
+  const rateBins = { minShown: MIN_SHOWN, edge: RATE_EDGE };
   if (week && !weeks.includes(week)) throw new AppError(404, "That week has no stored score.");
   const queue = weeks.length ? queueFor(db, townPsgc, week || weeks[0]) : undefined;
   if (!queue) return { problem: "no_scores", weeks, week: null, casesTo: null, rateBins, barangays: [], pattern: null };

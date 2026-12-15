@@ -3,10 +3,11 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createStaff } from "../src/db/repositories/userRepo";
 import { hashPassword } from "../src/db/security";
+import { loadNeighbours } from "../src/registry/adjacency";
 import { loadBarangays, syncBarangays } from "../src/registry/barangays";
 import { townOutlines } from "../src/registry/outlines";
 import { installModel } from "../src/services/modelInstall";
-import { MIN_SHOWN, RATE_EDGES, MapBarangay, rateBin } from "../src/services/scoring/map";
+import { MIN_SHOWN, RATE_EDGE, MapBarangay, rateBin } from "../src/services/scoring/map";
 import { Api, Client, startApi, TEST_PASSWORD } from "./apiHelpers";
 
 // these tests load two towns and draw thousands of permutations
@@ -54,7 +55,7 @@ describe("the cluster map", () => {
     await load(daraga, DARAGA);
     await load(legazpi, LEGAZPI);
     const { body } = await daraga.get(`/api/officer/map?town=${LEGAZPI}`);
-    expect(body).toMatchObject({ problem: null, dataLabel: "SYNTHETIC", town: { psgc: DARAGA }, rateBins: { minShown: MIN_SHOWN, edges: [...RATE_EDGES] } });
+    expect(body).toMatchObject({ problem: null, dataLabel: "SYNTHETIC", town: { psgc: DARAGA }, rateBins: { minShown: MIN_SHOWN, edge: RATE_EDGE } });
     expect(body.weeks).toContain(body.week.label);
     expect(body.barangays.map((b: MapBarangay) => b.psgc).sort()).toEqual(daragaOwn.map((b) => b.psgc).sort());
     // the two with 4 cases are confirmed clusters and leave the "fewer than 3" bin
@@ -84,8 +85,42 @@ describe("the cluster map", () => {
   it("bins rates per 1,000, with every count below the minimum in one bin", () => {
     expect([0, 1, 2].map((n) => rateBin(n, 100))).toEqual(["few", "few", "few"]);
     expect(rateBin(3, 4000)).toBe("low");
-    expect(rateBin(8, 4000)).toBe("middle"); // 2 per 1,000
+    expect(rateBin(19, 4000)).toBe("low");
     expect(rateBin(20, 4000)).toBe("high"); // 5 per 1,000
+  });
+
+  it("never lets a bin hold one exact count: the smallest barangays are not split", () => {
+    expect(rateBin(3, 794)).toBe("some"); // "low" would be exactly 3 (3.8 per 1,000; 4 is 5.0)
+    expect(rateBin(40, 794)).toBe("some");
+    expect(rateBin(3, 500)).toBe("high"); // no count of 3 or more is "low", so "high" says nothing more than 3 or more
+    for (const b of barangays) {
+      const counts = Array.from({ length: 200 }, (_, i) => i + MIN_SHOWN);
+      for (const bin of ["low", "high"] as const) {
+        const inBin = counts.filter((n) => rateBin(n, b.population) === bin);
+        // "high" is open ended; "low" never holds exactly one number
+        if (bin === "low") expect(inBin.length).not.toBe(1);
+      }
+    }
+  });
+
+  it("marks a patch of high neighbours as a hot spot, and never marks low ones", async () => {
+    // SYNTHETIC: the best-connected barangay and its neighbours all have 40 cases in the latest week
+    const neighbours = loadNeighbours();
+    const own = new Set(daragaOwn.map((b) => b.psgc));
+    const centre = [...own].sort((a, b) => neighbours.get(b)!.length - neighbours.get(a)!.length)[0];
+    const hot = new Set([centre, ...neighbours.get(centre)!.filter((n) => own.has(n))]);
+    const weeks = Array.from({ length: 12 }, (_, i) => `2026-W${String(i + 9).padStart(2, "0")}`);
+    const text = "week,barangay,cases\n" + weeks.flatMap((w) => daragaOwn.map((b) => `${w},"${b.name}",${w === "2026-W20" && hot.has(b.psgc) ? 40 : 0}`)).join("\n") + "\n";
+    const done = await daraga.request("POST", "/api/officer/cases/import?label=SYNTHETIC&name=b.csv", text, { "content-type": "text/csv" });
+    expect(done.status).toBe(200);
+    const { body } = await daraga.get("/api/officer/map");
+    const marked = body.barangays.filter((b: MapBarangay) => b.standsOut);
+    expect(marked.length).toBeGreaterThan(0);
+    for (const b of marked) {
+      expect(["hot_spot", "higher_than_neighbours"]).toContain(b.standsOut);
+      expect(hot.has(b.psgc)).toBe(true); // nothing outside the patch, in particular no low barangay
+    }
+    expect(marked.some((b: MapBarangay) => b.standsOut === "hot_spot")).toBe(true);
   });
 
   it("gives each town its own outlines, on one scale with its centroids", async () => {
