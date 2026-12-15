@@ -16,7 +16,8 @@ Files for different towns can have different date ranges, modes and delays (see 
 - `week` is a week label from the provisional week calendar (data/registry/week_calendar.csv).
 - `barangay` is matched to its PSGC code through the name table; an unknown name stops the load.
 - `purok` is optional (the column may be left out). Within one barangay-week, either all rows name
-  a purok or there is a single row without one.
+  a purok or there is a single row without one. A purok name is at most 40 characters: letters,
+  numbers, spaces and . , ' - ( ) / # &.
 - `cases` is a whole number, 0 or more.
 - `data_label`, if present, must equal the label the file is loaded as (REAL or SYNTHETIC).
 
@@ -35,6 +36,7 @@ setting, 2 weeks by default and PROVISIONAL until the health office confirms it.
 from __future__ import annotations
 
 import csv
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -58,6 +60,9 @@ REPORTING_DELAY_STATUS = "PROVISIONAL"
 REQUIRED_COLUMNS = ["week", "barangay", "cases"]
 OPTIONAL_COLUMNS = ["purok", "municipality", "data_label"]
 MAX_PROBLEMS_SHOWN = 30
+# A purok name is kept and printed on notices, so it is short and holds no free text.
+MAX_PUROK = 40
+PUROK_PUNCTUATION = " .,'’()/#&–-"
 
 
 class CaseDataError(ValueError):
@@ -213,6 +218,12 @@ def load_weekly_counts(
             bad = True
         if "data_label" in header and label != data_label:
             problems.append(f'line {line}: data_label "{label}" but the file is loaded as {data_label}')
+            bad = True
+        if len(purok) > MAX_PUROK:
+            problems.append(f"line {line}: the purok name is longer than {MAX_PUROK} characters")
+            bad = True
+        elif not all(c.isalnum() or c in PUROK_PUNCTUATION or unicodedata.category(c).startswith("M") for c in purok):
+            problems.append(f'line {line}: purok "{purok}" may use letters, numbers, spaces and . , \' - ( ) / # & only')
             bad = True
         if not bad:
             rows.append((psgc, week, purok, int(cases_text)))

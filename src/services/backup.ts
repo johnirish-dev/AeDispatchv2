@@ -5,6 +5,9 @@ import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
 import type { Db } from "../db/connection";
+import { AppError } from "../errors";
+import { databaseLabel } from "./dataLabel";
+import { insideOneDrive } from "./syncedFolder";
 
 export const KEEP_BACKUPS = 8;
 export const BACKUP_EVERY_DAYS = 7;
@@ -33,6 +36,10 @@ export function backupDue(dir: string, now = new Date()): boolean {
 }
 
 export async function backupDatabase(db: Db, dir: string, now = new Date(), keep = KEEP_BACKUPS): Promise<string> {
+  // checked at every backup: the folder can be changed after the real data was imported
+  if (databaseLabel(db) === "REAL" && insideOneDrive(dir)) {
+    throw new AppError(409, `Real data is not backed up into OneDrive: set BACKUP_DIR in .env to a folder outside it (now ${dir}).`);
+  }
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `aedispatch-${now.toISOString().slice(0, 19).replace(/:/g, "")}Z.db`);
   const part = `${file}.part`;

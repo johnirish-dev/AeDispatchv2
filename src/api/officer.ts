@@ -18,7 +18,7 @@ import * as v from "../validate";
 export const MAX_CASE_FILE = "10mb"; // for the two import routes only; everything else stays at 2 MB
 const IMPORTS_SHOWN = 8;
 const MAX_AT_ONCE = 100;
-const MAX_REASON = 500;
+const MAX_REASON = 200;
 
 const query = (req: Request, name: string) => (typeof req.query[name] === "string" ? (req.query[name] as string).trim() : "");
 

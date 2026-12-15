@@ -136,3 +136,16 @@ describe("stored weather", () => {
     expect(db.prepare("SELECT precip_mm FROM weather_day").get()).toEqual({ precip_mm: 1 });
   });
 });
+
+describe("backups of real data", () => {
+  it("are not written into a OneDrive folder", async () => {
+    const db = emptyDb();
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "aed-"));
+    const synced = path.join(root, "OneDrive", "backups");
+    await expect(backupDatabase(db, path.join(root, "plain"))).resolves.toMatch(/aedispatch-/);
+    db.prepare("INSERT INTO database_label (id, data_label, set_at) VALUES (1, 'REAL', '2026-12-15')").run();
+    await expect(backupDatabase(db, synced)).rejects.toThrow(/OneDrive/);
+    expect(fs.existsSync(synced)).toBe(false);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+});

@@ -34,6 +34,11 @@ CASES = {
         "2026-W45,Alcala,,1\n2026-W45,Alcala,,2\n2026-W46,Alcala,,1\n2026-W46,Alcala,Purok 1,1\n"),
     "one purok written two ways is the same row twice": ("sparse", "week,barangay,purok,cases\n"
         "2026-W45,Alcala,Purok 1,1\n2026-W45,Alcala,  purok   1 ,2\n"),
+    "a purok with accents and punctuation is taken": ("sparse", "week,barangay,purok,cases\n"
+        "2026-W45,Alcala,\"Sitio Ñ. 2-A (Upper), #3\",1\n"),
+    "a purok name that is too long, or holds other characters": ("sparse", "week,barangay,purok,cases\n"
+        "2026-W45,Alcala,Purok 1 beside the house next to the old chapel,1\n"
+        "2026-W45,Alcala,Purok <2>,1\n"),
     "a missing row is refused": ("complete", "week,barangay,cases\n2026-W45,Alcala,1\n"),
     "an unknown column": ("sparse", "week,barangay,cases,name\n2026-W45,Alcala,1,x\n"),
     "no rows": ("sparse", "week,barangay,cases\n"),

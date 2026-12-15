@@ -20,6 +20,9 @@ export type MissingRows = "zero" | "error";
 const REQUIRED = ["week", "barangay", "cases"];
 const OPTIONAL = ["purok", "municipality", "data_label"];
 const MAX_PROBLEMS_SHOWN = 30;
+/** A purok name is kept and printed on notices, so it is short and holds no free text. */
+const MAX_PUROK = 40;
+const PUROK_CHARACTERS = /^[\p{L}\p{M}\p{N} .,'’()/#&–-]*$/u;
 
 export class CaseFileError extends Error {
   constructor(public readonly problems: string[]) {
@@ -106,7 +109,10 @@ export function readCaseFile(text: string, context: CaseFileContext): LoadedCase
     if (header.includes("data_label") && cell("data_label").trim() !== dataLabel) {
       problems.push(`line ${line}: data_label "${cell("data_label").trim()}" but this database holds ${dataLabel} data`);
     }
-    if (problems.length === before && psgc !== undefined) rows.push({ psgc, week, purok: cell("purok").trim().replace(/\s+/g, " "), cases: Number(cases) });
+    const purok = cell("purok").trim().replace(/\s+/g, " ");
+    if ([...purok].length > MAX_PUROK) problems.push(`line ${line}: the purok name is longer than ${MAX_PUROK} characters`);
+    else if (!PUROK_CHARACTERS.test(purok)) problems.push(`line ${line}: purok "${purok}" may use letters, numbers, spaces and . , ' - ( ) / # & only`);
+    if (problems.length === before && psgc !== undefined) rows.push({ psgc, week, purok, cases: Number(cases) });
   });
 
   if (rows.length === 0 && problems.length === 0) problems.push(otherTownRows ? `the file has no rows for ${townName}` : "the file has no rows");

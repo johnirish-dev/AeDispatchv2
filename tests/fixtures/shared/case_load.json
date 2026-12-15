@@ -93,6 +93,42 @@
       }
     },
     {
+      "title": "a purok with accents and punctuation is taken",
+      "missing_rows": "zero",
+      "text": "week,barangay,purok,cases\n2026-W45,Alcala,\"Sitio Ñ. 2-A (Upper), #3\",1\n",
+      "expected": {
+        "first_week": "2026-W45",
+        "last_week": "2026-W45",
+        "rows_in_file": 1,
+        "filled_zeros": 53,
+        "total_cases": 1,
+        "barangay_weeks": 54,
+        "nonzero": [
+          [
+            "0500503001",
+            "2026-W45",
+            1
+          ]
+        ],
+        "puroks": [
+          [
+            "0500503001",
+            "2026-W45",
+            "Sitio Ñ. 2-A (Upper), #3",
+            1
+          ]
+        ]
+      }
+    },
+    {
+      "title": "a purok name that is too long, or holds other characters",
+      "missing_rows": "zero",
+      "text": "week,barangay,purok,cases\n2026-W45,Alcala,Purok 1 beside the house next to the old chapel,1\n2026-W45,Alcala,Purok <2>,1\n",
+      "expected": {
+        "problems": 2
+      }
+    },
+    {
       "title": "a missing row is refused",
       "missing_rows": "error",
       "text": "week,barangay,cases\n2026-W45,Alcala,1\n",
