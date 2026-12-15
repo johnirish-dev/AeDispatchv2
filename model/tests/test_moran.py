@@ -1,9 +1,12 @@
+import json
+
 import numpy as np
 import pytest
 
 from model import paths
-from model.moran import ALPHA, global_morans_i, local_morans_i
+from model.moran import ALPHA, benjamini_hochberg, global_morans_i, local_morans_i
 from model.registry import load_registry
+from model.shared_moran_fixture import FIXTURE, build
 from model.spatial import SpatialError, load_adjacency, row_standardised
 
 
@@ -179,3 +182,21 @@ def test_runs_on_the_real_neighbours_with_the_synthetic_cases_but_proves_nothing
     assert np.isfinite(result.i) and 0 < result.p_value <= 1
     assert len(local_morans_i(rate, adjacency.matrix())) == len(registry)
     assert row_standardised(adjacency.matrix()).sum(axis=1).tolist() == pytest.approx([1.0] * len(registry))
+
+
+def test_benjamini_hochberg_by_hand():
+    # three tests: q = p * 3 / rank, and never larger than a later rank's
+    assert benjamini_hochberg([0.01, 0.9, 0.02]) == pytest.approx([0.03, 0.9, 0.03])
+
+
+def test_the_correction_only_removes_findings():
+    x = np.zeros(9)
+    x[:3] = 5.0
+    local = local_morans_i(x, line(9), permutations=999)
+    assert (local["q_value"] >= local["p_value"]).all()
+    assert not (local["stands_out"] & (local["cluster"] == "Not significant")).any()
+
+
+def test_shared_fixture_is_current():
+    # the app's Moran's I is tested against this file, so it must be what the reference gives now
+    assert json.loads(FIXTURE.read_text(encoding="utf-8")) == build()

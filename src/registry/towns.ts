@@ -16,6 +16,8 @@ export interface Town {
   otherNames: string[];
   expectedBarangays: number;
   expectedPopulation: number;
+  /** The town's barangay outlines, a file in data/. */
+  boundaryFile: string;
   /** For the replay evaluation only (model/replay.py); the app assigns and caps no team visits. */
   teamVisitsPerWeekMax: number | null;
   /** How far that ceiling can be trusted; empty only where there is none. */
@@ -41,6 +43,7 @@ export function loadTowns(file: string = TOWNS_FILE): Town[] {
       otherNames: r.other_names.split(";").map((n) => n.trim()).filter(Boolean),
       expectedBarangays: Number(r.expected_barangays),
       expectedPopulation: Number(r.expected_population),
+      boundaryFile: r.boundary_file,
       teamVisitsPerWeekMax: ceiling === "" ? null : Number(ceiling),
       teamVisitsStatus: status,
     });

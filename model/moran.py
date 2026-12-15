@@ -21,12 +21,19 @@ extreme) / (permutations + 1), doubled for a two-sided test.
 
 Caution: the local test is run once per barangay (54 times), so at the usual 0.05 level about
 three barangays will look significant by chance alone. Treat clusters as a prompt to look, not as
-proof. There is no multiple-testing correction here.
+proof. `cluster` has no multiple-testing correction. `q_value` and `stands_out` do correct for testing
+every barangay at once (Benjamini-Hochberg false discovery rate), and are what the app's map shows.
+
+The app computes the same statistics in src/algorithms/moran.ts. numpy's random generator cannot be
+reproduced there, so both also take `rand`, a source of numbers in [0, 1) (mulberry32): with it,
+Python and TypeScript do the same arithmetic on the same draws and give identical results
+(tests/fixtures/shared/moran.json, written by model.shared_moran_fixture).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Callable
 
 import numpy as np
 import pandas as pd
@@ -36,6 +43,38 @@ from model.spatial import row_standardised
 PERMUTATIONS = 999
 PERMUTATION_SEED = 20261202
 ALPHA = 0.05
+MAP_PERMUTATIONS = 9999  # the app's map: the smallest p must be small enough to pass the correction
+TIE = 1e-12  # with `rand`: simulated values this close to the observed one count as equal to it
+
+Rand = Callable[[], float]
+
+
+def mulberry32(seed: int) -> Rand:
+    """The generator of src/sim/random.ts, bit for bit."""
+    a = seed & 0xFFFFFFFF
+
+    def next_number() -> float:
+        nonlocal a
+        a = (a + 0x6D2B79F5) & 0xFFFFFFFF
+        t = ((a ^ (a >> 15)) * (1 | a)) & 0xFFFFFFFF
+        t = ((t + (((t ^ (t >> 7)) * (61 | t)) & 0xFFFFFFFF)) & 0xFFFFFFFF) ^ t
+        return (t ^ (t >> 14)) / 4294967296
+
+    return next_number
+
+
+def benjamini_hochberg(p_values) -> list[float]:
+    """The adjusted p-value (q) of each test, in the order given. Calling "significant" every test with
+    q <= alpha keeps the expected share of false ones among them at most alpha."""
+    m = len(p_values)
+    order = sorted(range(m), key=lambda i: p_values[i])
+    q = [1.0] * m
+    smallest = 1.0
+    for rank in range(m, 0, -1):
+        i = order[rank - 1]
+        smallest = min(smallest, float(p_values[i]) * m / rank)
+        q[i] = smallest
+    return q
 
 
 @dataclass(frozen=True)
@@ -70,17 +109,68 @@ def _check(x: np.ndarray, w: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return z, row_standardised(w)
 
 
-def _pseudo_p(observed: float, centre: float, simulated: np.ndarray) -> float:
+def _pseudo_p(observed: float, centre: float, simulated: np.ndarray, tie: float = 0.0) -> float:
     """One-sided pseudo p-value in the direction of the observed deviation, doubled and capped at 1."""
     if observed >= centre:
-        extreme = int((simulated >= observed).sum())
+        extreme = int((simulated >= observed - tie).sum())
     else:
-        extreme = int((simulated <= observed).sum())
+        extreme = int((simulated <= observed + tie).sum())
     return min(1.0, 2.0 * (extreme + 1) / (len(simulated) + 1))
 
 
-def global_morans_i(x: np.ndarray, w: np.ndarray, *, permutations: int = PERMUTATIONS, seed: int = PERMUTATION_SEED) -> GlobalMoran:
+def _total(values) -> float:
+    total = 0.0
+    for v in values:  # not sum(): Python's is compensated, so its last digits differ from a plain loop
+        total += v
+    return total
+
+
+def _plain(x: np.ndarray, w: np.ndarray) -> tuple[list[float], list[list[int]]]:
+    """Deviations from the mean and each barangay's neighbours, added up as src/algorithms/moran.ts does."""
+    values = [float(v) for v in x]
+    mean = _total(values) / len(values)
+    z = [v - mean for v in values]
+    near = [[int(j) for j in np.flatnonzero(row)] for row in w]
+    if any(not n for n in near):
+        raise ValueError("a barangay has no neighbours")
+    return z, near
+
+
+def _lag(z: list[float], near: list[list[int]]) -> list[float]:
+    return [_total(z[j] for j in n) / len(n) for n in near]
+
+
+def _cross(z: list[float], near: list[list[int]]) -> float:
+    return _total(a * b for a, b in zip(z, _lag(z, near)))
+
+
+def _global_with(x: np.ndarray, w: np.ndarray, permutations: int, rand: Rand) -> GlobalMoran:
+    z, near = _plain(x, w)
+    n = len(z)
+    denominator = _total(v * v for v in z)
+    observed = _cross(z, near) / denominator
+    simulated = []
+    for _ in range(permutations):
+        shuffled = list(z)
+        for j in range(n - 1, 0, -1):
+            r = int(rand() * (j + 1))
+            shuffled[j], shuffled[r] = shuffled[r], shuffled[j]
+        simulated.append(_cross(shuffled, near) / denominator)
+    mean = _total(simulated) / permutations
+    sd = (_total((s - mean) * (s - mean) for s in simulated) / (permutations - 1)) ** 0.5
+    return GlobalMoran(
+        n=n, i=observed, expected=-1.0 / (n - 1), permutation_mean=mean, permutation_sd=sd,
+        z_score=(observed - mean) / sd if sd > 0 else float("nan"),
+        p_value=_pseudo_p(observed, mean, np.array(simulated), TIE), permutations=permutations,
+    )
+
+
+def global_morans_i(
+    x: np.ndarray, w: np.ndarray, *, permutations: int = PERMUTATIONS, seed: int = PERMUTATION_SEED, rand: Rand | None = None
+) -> GlobalMoran:
     z, ws = _check(x, w)
+    if rand is not None:
+        return _global_with(x, w, permutations, rand)
     n = len(z)
     denominator = float(z @ z)
     observed = float(z @ ws @ z) / denominator  # row-standardised weights sum to n, so no extra factor
@@ -95,29 +185,61 @@ def global_morans_i(x: np.ndarray, w: np.ndarray, *, permutations: int = PERMUTA
     )
 
 
+def _local_p_with(x: np.ndarray, w: np.ndarray, permutations: int, rand: Rand) -> tuple[list[float], list[float], list[float], list[float]]:
+    """z, lag, local I and p per barangay, each barangay's neighbours drawn from the others without replacement."""
+    z, near = _plain(x, w)
+    n = len(z)
+    m2 = _total(v * v for v in z) / n
+    lag = _lag(z, near)
+    local = [a * b / m2 for a, b in zip(z, lag)]
+    p_values = []
+    for i in range(n):
+        others = z[:i] + z[i + 1:]
+        k = len(near[i])
+        simulated = []
+        for _ in range(permutations):
+            pool = others[:]
+            total = 0.0
+            for j in range(k):
+                r = j + int(rand() * (n - 1 - j))
+                pool[j], pool[r] = pool[r], pool[j]
+                total += pool[j]
+            simulated.append(z[i] * (total / k) / m2)
+        p_values.append(_pseudo_p(local[i], _total(simulated) / permutations, np.array(simulated), TIE))
+    return z, lag, local, p_values
+
+
 def local_morans_i(
-    x: np.ndarray, w: np.ndarray, *, permutations: int = PERMUTATIONS, seed: int = PERMUTATION_SEED, alpha: float = ALPHA
+    x: np.ndarray, w: np.ndarray, *, permutations: int = PERMUTATIONS, seed: int = PERMUTATION_SEED, alpha: float = ALPHA,
+    rand: Rand | None = None,
 ) -> pd.DataFrame:
     """One row per barangay (in the order of `x`): local I, standardised value, spatial lag, p-value,
-    quadrant and cluster label. A cluster is only named when the two-sided pseudo p-value is at most `alpha`."""
+    quadrant and cluster label. A cluster is only named when the two-sided pseudo p-value is at most `alpha`.
+    `q_value` is that p-value corrected for testing every barangay, and `stands_out` says whether q <= alpha."""
     z, ws = _check(x, w)
     n = len(z)
     m2 = float(z @ z) / n
     lag = ws @ z
     local = z * lag / m2
-    rng = np.random.default_rng(seed)
-    neighbour_counts = (w > 0).sum(axis=1)
-    p_values = np.empty(n)
-    for i in range(n):
-        others = np.delete(z, i)  # conditional permutation: z_i stays, the others are shuffled among the other places
-        k = int(neighbour_counts[i])
-        draws = rng.random((permutations, n - 1)).argsort(axis=1)[:, :k]
-        simulated = z[i] * others[draws].mean(axis=1) / m2
-        p_values[i] = _pseudo_p(local[i], float(simulated.mean()), simulated)
+    if rand is not None:
+        shared = _local_p_with(x, w, permutations, rand)
+        z, lag, local, p_values = (np.array(part) for part in shared)
+    else:
+        rng = np.random.default_rng(seed)
+        neighbour_counts = (w > 0).sum(axis=1)
+        p_values = np.empty(n)
+        for i in range(n):
+            others = np.delete(z, i)  # conditional permutation: z_i stays, the others are shuffled among the other places
+            k = int(neighbour_counts[i])
+            draws = rng.random((permutations, n - 1)).argsort(axis=1)[:, :k]
+            simulated = z[i] * others[draws].mean(axis=1) / m2
+            p_values[i] = _pseudo_p(local[i], float(simulated.mean()), simulated)
 
     high, lag_high = z > 0, lag > 0
     quadrant = np.where(high & lag_high, "High-High", np.where(~high & ~lag_high, "Low-Low", np.where(high, "High-Low", "Low-High")))
+    q_values = np.array(benjamini_hochberg(p_values))
     return pd.DataFrame({
         "position": np.arange(n), "z": z, "lag": lag, "local_i": local, "p_value": p_values, "quadrant": quadrant,
         "cluster": np.where(p_values <= alpha, quadrant, "Not significant"),
+        "q_value": q_values, "stands_out": q_values <= alpha,
     })

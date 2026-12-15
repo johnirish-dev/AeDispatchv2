@@ -1,0 +1,121 @@
+// What the cluster map shows for one stored week of one town. It only reads stored scores: a past week
+// looks as it did when it was scored.
+//
+// Privacy: no case count leaves here, and nothing it could be worked out from (no total, no rate, no
+// local Moran value). Recent cases are sent as a bin, with fewer than MIN_SHOWN cases as one bin.
+
+import { MAP_PERMUTATIONS, ALPHA, Quadrant, globalMoran, localMoran, untestable } from "../../algorithms/moran";
+import type { Db } from "../../db/connection";
+import { AppError } from "../../errors";
+import { loadNeighbours } from "../../registry/adjacency";
+import { listBarangays } from "../../registry/barangays";
+import { Week, WeekCalendar } from "../../registry/weekCalendar";
+import { MISSING_WEEK, NO_COUNTS } from "./features";
+import { QueueRow, queueFor } from "./score";
+
+/** A count below this is never shown (the privacy rules' minimum). */
+export const MIN_SHOWN = 3;
+/** Cases per 1,000 people over the two latest weeks: "low" under the first, "high" from the second. PROVISIONAL. */
+export const RATE_EDGES = [2, 5] as const;
+
+export type RateBin = "few" | "low" | "middle" | "high";
+
+export interface MapBarangay {
+  psgc: string;
+  name: string;
+  level: number | null;
+  cluster: "confirmed" | "possible" | null;
+  clusterByTotal: boolean;
+  clusterByCount: boolean;
+  /** null where the barangay's recent counts are not all known. */
+  bin: RateBin | null;
+  /** Set where local Moran's I stands out after correcting for testing every barangay. Exploratory. */
+  standsOut: Quadrant | null;
+  /** Why there is no score; empty when there is one. */
+  reason: string;
+}
+
+export type TownPattern =
+  | { testable: true; i: number; expected: number; p: number; similar: boolean }
+  | { testable: false; reason: "counts_incomplete" | "no_neighbours" | "no_pattern" };
+
+export interface TownMap {
+  problem: "no_scores" | null;
+  /** The weeks that have a stored score, newest first. */
+  weeks: string[];
+  week: Week | null;
+  casesTo: Week | null;
+  rateBins: { minShown: number; edges: readonly number[] };
+  /** In the order of the priority queue: clusters without a score first, then by score. */
+  barangays: MapBarangay[];
+  pattern: TownPattern | null;
+}
+
+const countsKnown = (r: QueueRow) => r.total !== null && r.reason !== NO_COUNTS && r.reason !== MISSING_WEEK;
+
+export function rateBin(total: number, population: number): RateBin {
+  if (total < MIN_SHOWN) return "few";
+  const rate = (total / population) * 1000;
+  return rate < RATE_EDGES[0] ? "low" : rate < RATE_EDGES[1] ? "middle" : "high";
+}
+
+interface Pattern {
+  town: TownPattern;
+  standsOut: Map<string, Quadrant>;
+}
+
+/** Moran's I of the town's case rates, with only its own barangays as neighbours. */
+function patternOf(townPsgc: string, db: Db, rows: QueueRow[]): Pattern {
+  const none = (reason: "counts_incomplete" | "no_neighbours" | "no_pattern"): Pattern => ({ town: { testable: false, reason }, standsOut: new Map() });
+  const mine = listBarangays(db).filter((b) => b.townPsgc === townPsgc); // in code order, as the reference has it
+  const byCode = new Map(rows.map((r) => [r.psgc, r]));
+  if (!mine.every((b) => byCode.has(b.psgc) && countsKnown(byCode.get(b.psgc)!))) return none("counts_incomplete");
+
+  const x = mine.map((b) => (byCode.get(b.psgc)!.total! / b.population) * 1000);
+  const position = new Map(mine.map((b, i) => [b.psgc, i]));
+  const neighbours = loadNeighbours();
+  const near = mine.map((b) => (neighbours.get(b.psgc) ?? []).flatMap((n) => position.get(n) ?? []).sort((a, c) => a - c));
+  const why = untestable(x, near);
+  if (why) return none(why);
+
+  const g = globalMoran(x, near, { permutations: MAP_PERMUTATIONS });
+  const local = localMoran(x, near, { permutations: MAP_PERMUTATIONS });
+  return {
+    town: { testable: true, i: g.i, expected: g.expected, p: g.p, similar: g.p <= ALPHA && g.i > g.expected },
+    standsOut: new Map(local.flatMap((r, i) => (r.q <= ALPHA ? [[mine[i].psgc, r.quadrant] as const] : []))),
+  };
+}
+
+// a stored run never changes, so its pattern is worked out once
+const patterns = new WeakMap<Db, Map<number, Pattern>>();
+
+export function townMap(db: Db, townPsgc: string, week = ""): TownMap {
+  const weeks = (db.prepare("SELECT DISTINCT decision_week AS week FROM score_run WHERE town_psgc = ? ORDER BY decision_week DESC").all(townPsgc) as { week: string }[]).map((r) => r.week);
+  const rateBins = { minShown: MIN_SHOWN, edges: RATE_EDGES };
+  if (week && !weeks.includes(week)) throw new AppError(404, "That week has no stored score.");
+  const queue = weeks.length ? queueFor(db, townPsgc, week || weeks[0]) : undefined;
+  if (!queue) return { problem: "no_scores", weeks, week: null, casesTo: null, rateBins, barangays: [], pattern: null };
+
+  const listedUnscored = queue.notScored.filter((r) => r.cluster || r.possibleTotal !== null);
+  const rows = [...listedUnscored, ...queue.ranked, ...queue.notScored.filter((r) => !listedUnscored.includes(r))];
+  const byRun = patterns.get(db) ?? patterns.set(db, new Map()).get(db)!;
+  const pattern = byRun.get(queue.runId) ?? byRun.set(queue.runId, patternOf(townPsgc, db, rows)).get(queue.runId)!;
+  const population = new Map(listBarangays(db).map((b) => [b.psgc, b.population]));
+  const calendar = WeekCalendar.load();
+  return {
+    problem: null,
+    weeks,
+    week: calendar.week(queue.week),
+    casesTo: calendar.week(queue.casesTo),
+    rateBins,
+    barangays: rows.map((r) => ({
+      psgc: r.psgc, name: r.name, level: r.level,
+      cluster: r.cluster ? "confirmed" : r.possibleTotal !== null ? "possible" : null,
+      clusterByTotal: r.clusterByTotal, clusterByCount: r.clusterByCount,
+      bin: countsKnown(r) ? rateBin(r.total!, population.get(r.psgc)!) : null,
+      standsOut: pattern.standsOut.get(r.psgc) ?? null,
+      reason: r.reason,
+    })),
+    pattern: pattern.town,
+  };
+}

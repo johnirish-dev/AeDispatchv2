@@ -6,11 +6,13 @@ import type { Request } from "express";
 import type { Db } from "../db/connection";
 import { AppError } from "../errors";
 import { listBarangays } from "../registry/barangays";
+import { townOutlines } from "../registry/outlines";
 import { loadTowns } from "../registry/towns";
 import { checkCases, fileLabel, importCases, missingRowsOf } from "../services/caseImport";
 import { databaseLabel } from "../services/dataLabel";
 import { STATUSES, barangayDetail, decide, decisionList, recordVisit, setStatus } from "../services/decisions";
 import { CaseFileError } from "../services/ingestion/caseFile";
+import { townMap } from "../services/scoring/map";
 import { townOverview } from "../services/scoring/overview";
 import { scoreTown } from "../services/scoring/score";
 import * as v from "../validate";
@@ -48,6 +50,16 @@ export function officerRoutes(db: Db): Router {
   router.get("/overview", (req, res) => {
     const psgc = req.officer!.townPsgc;
     res.json({ town: { psgc, name: loadTowns().find((t) => t.psgc === psgc)?.name }, ...townOverview(db, psgc) });
+  });
+
+  // the cluster map: stored scores only, and no case counts in either answer
+  router.get("/map", (req, res) => {
+    const psgc = req.officer!.townPsgc;
+    res.json({ town: { psgc, name: loadTowns().find((t) => t.psgc === psgc)?.name }, dataLabel: databaseLabel(db) ?? null, ...townMap(db, psgc, query(req, "week")) });
+  });
+
+  router.get("/map/outlines", (req, res) => {
+    res.json(townOutlines(req.officer!.townPsgc));
   });
 
   router.get("/decisions", (req, res) => {

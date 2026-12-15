@@ -27,6 +27,10 @@ export interface FeatureInput {
   weather: WeeklyWeather;
 }
 
+/** The reasons that mean the barangay's own recent counts are not all known, not only that it has no score. */
+export const NO_COUNTS = "no case counts up to this week";
+export const MISSING_WEEK = "fewer than 8 weeks of case counts, or a week is missing";
+
 export interface TownFeatures {
   rows: Map<string, { features: Features; neighbourCount: number }>;
   /** psgc -> why there is no score. */
@@ -64,13 +68,13 @@ export function featuresAt(input: FeatureInput, townPsgc: string, origin: number
     const mine = span.get(b.psgc);
     const none = (why: string) => void out.missing.set(b.psgc, why);
     if (!mine || mine.first > origin || mine.last + mine.delay < origin) {
-      none("no case counts up to this week");
+      none(NO_COUNTS);
       continue;
     }
     const own = window(b.psgc, mine.end);
     const before = window(b.psgc, mine.end - WINDOW);
     if (own === null || before === null) {
-      none("fewer than 8 weeks of case counts, or a week is missing");
+      none(MISSING_WEEK);
       continue;
     }
     // a neighbour counts if its data reaches this barangay's latest known week
