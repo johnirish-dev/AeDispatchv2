@@ -9,7 +9,11 @@ import type { Db } from "../../db/connection";
 import { AppError } from "../../errors";
 import { loadNeighbours } from "../../registry/adjacency";
 import { listBarangays } from "../../registry/barangays";
+import { townProjector } from "../../registry/outlines";
+import { loadPurokLocations } from "../../registry/purokLocations";
+import { purokKey } from "../../registry/puroks";
 import { Week, WeekCalendar } from "../../registry/weekCalendar";
+import { CLUSTER_MIN_CASES, CLUSTER_WEEKS } from "./cluster";
 import { MISSING_WEEK, NO_COUNTS } from "./features";
 import { QueueRow, queueFor } from "./score";
 
@@ -133,5 +137,65 @@ export function townMap(db: Db, townPsgc: string, week = ""): TownMap {
       reason: r.reason,
     })),
     pattern: pattern.town,
+  };
+}
+
+export interface PurokPanel {
+  psgc: string;
+  name: string;
+  /** The stored week, and the two weeks of case counts it used (earlier first). */
+  week: Week;
+  window: Week[];
+  level: number | null;
+  cluster: "confirmed" | "possible" | null;
+  clusterByTotal: boolean;
+  clusterByCount: boolean;
+  /** Exact: this panel is the officer's own data, as on the decision page. null where the counts are not all known. */
+  total: number | null;
+  /** The cases in the window that name no purok. */
+  unrecorded: number | null;
+  /** Puroks with cases in the window, and those with a recorded approximate location. */
+  puroks: { name: string; cases: number; cluster: boolean; location: { x: number; y: number; source: string } | null }[];
+}
+
+/**
+ * The puroks of one barangay for a stored week: their exact cases in the two weeks that week's run used,
+ * read from the case files as they are loaded now, and the barangay's stored cluster status.
+ */
+export function purokPanel(db: Db, townPsgc: string, psgc: string, week = "", locationsFile?: string): PurokPanel {
+  const barangay = listBarangays(db).find((b) => b.psgc === psgc && b.townPsgc === townPsgc);
+  if (!barangay) throw new AppError(404, "No such barangay.");
+  const weeks = (db.prepare("SELECT DISTINCT decision_week AS week FROM score_run WHERE town_psgc = ?").all(townPsgc) as { week: string }[]).map((r) => r.week);
+  if (week && !weeks.includes(week)) throw new AppError(404, "That week has no stored score.");
+  const queue = weeks.length ? queueFor(db, townPsgc, week) : undefined;
+  const row = queue && [...queue.ranked, ...queue.notScored].find((r) => r.psgc === psgc);
+  if (!queue || !row) throw new AppError(404, "That week has no stored score.");
+
+  const calendar = WeekCalendar.load();
+  const last = calendar.weeks.indexOf(calendar.week(queue.casesTo));
+  const window = Array.from({ length: CLUSTER_WEEKS }, (_, i) => calendar.weeks[last - CLUSTER_WEEKS + 1 + i]);
+  const found = db.prepare(`SELECT purok, cases FROM current_purok_week WHERE psgc = ? AND week IN (${window.map(() => "?").join()}) ORDER BY week, purok`)
+    .all(psgc, ...window.map((w) => w.label)) as { purok: string; cases: number }[];
+  const byKey = new Map<string, { name: string; cases: number }>();
+  for (const r of found) {
+    const have = byKey.get(purokKey(r.purok));
+    byKey.set(purokKey(r.purok), { name: have?.name ?? r.purok, cases: (have?.cases ?? 0) + r.cases });
+  }
+  const points = loadPurokLocations(listBarangays(db), locationsFile).get(psgc) ?? new Map();
+  for (const [key, p] of points) if (!byKey.has(key)) byKey.set(key, { name: p.name, cases: 0 });
+  const project = townProjector(townPsgc);
+  const known = countsKnown(row);
+  const recorded = [...byKey.values()].reduce((sum, p) => sum + p.cases, 0);
+  return {
+    psgc, name: barangay.name, week: calendar.week(queue.week), window, level: row.level,
+    cluster: row.cluster ? "confirmed" : row.possibleTotal !== null ? "possible" : null,
+    clusterByTotal: row.clusterByTotal, clusterByCount: row.clusterByCount,
+    total: known ? row.total : null,
+    unrecorded: known ? Math.max(0, row.total! - recorded) : null,
+    puroks: [...byKey.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name, "en", { numeric: true })).map(([key, p]) => {
+      const at = points.get(key);
+      const [x, y] = at ? project(at.lat, at.lon) : [0, 0];
+      return { name: p.name, cases: p.cases, cluster: p.cases >= CLUSTER_MIN_CASES, location: at ? { x, y, source: at.source } : null };
+    }),
   };
 }

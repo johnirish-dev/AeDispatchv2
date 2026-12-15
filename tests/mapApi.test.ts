@@ -1,13 +1,15 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createStaff } from "../src/db/repositories/userRepo";
 import { hashPassword } from "../src/db/security";
 import { loadNeighbours } from "../src/registry/adjacency";
 import { loadBarangays, syncBarangays } from "../src/registry/barangays";
-import { townOutlines } from "../src/registry/outlines";
+import { insideRings, townOutlines, townProjector } from "../src/registry/outlines";
+import { loadPurokLocations } from "../src/registry/purokLocations";
 import { installModel } from "../src/services/modelInstall";
-import { MIN_SHOWN, RATE_EDGE, MapBarangay, rateBin } from "../src/services/scoring/map";
+import { MIN_SHOWN, RATE_EDGE, MapBarangay, purokPanel, rateBin } from "../src/services/scoring/map";
 import { Api, Client, startApi, TEST_PASSWORD } from "./apiHelpers";
 
 // these tests load two towns and draw thousands of permutations
@@ -121,6 +123,85 @@ describe("the cluster map", () => {
       expect(hot.has(b.psgc)).toBe(true); // nothing outside the patch, in particular no low barangay
     }
     expect(marked.some((b: MapBarangay) => b.standsOut === "hot_spot")).toBe(true);
+  });
+
+  describe("the purok panel and approximate purok locations", () => {
+    const centre = daragaOwn[0];
+    const week = (n: number) => `2026-W${String(n).padStart(2, "0")}`;
+    const purokFile = () => {
+      const rows = Array.from({ length: 12 }, (_, i) => week(i + 9)).flatMap((w) =>
+        daragaOwn.flatMap((b) => {
+          if (b.psgc !== centre.psgc || (w !== week(19) && w !== week(20))) return [`${w},"${b.name}",,0`];
+          return w === week(19) ? [`${w},"${b.name}",purok 1,1`] : [`${w},"${b.name}",Purok 1,4`, `${w},"${b.name}",Purok 2,1`];
+        }));
+      return "week,barangay,purok,cases\n" + rows.join("\n") + "\n";
+    };
+    const tmp = path.join(os.tmpdir(), `purok_locations_${process.pid}.csv`);
+    afterAll(() => fs.rmSync(tmp, { force: true }));
+
+    it("shows exact purok counts and the stored status, for the officer's own town only", async () => {
+      const done = await daraga.request("POST", "/api/officer/cases/import?label=SYNTHETIC&name=c.csv", purokFile(), { "content-type": "text/csv" });
+      expect(done.status).toBe(200);
+      const res = await daraga.get(`/api/officer/map/barangays/${centre.psgc}`);
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ psgc: centre.psgc, name: centre.name, cluster: "confirmed", total: 6, unrecorded: 0 });
+      expect(res.body.window.map((w: { label: string }) => w.label)).toEqual([week(19), week(20)]);
+      expect(res.body.puroks).toMatchObject([{ name: "purok 1", cases: 5, cluster: true, location: null }, { name: "Purok 2", cases: 1, cluster: false, location: null }]);
+      // the map itself carries none of this
+      expect(JSON.stringify((await daraga.get("/api/officer/map")).body)).not.toMatch(/puroks|unrecorded|"total"/);
+      const theirs = barangays.find((b) => b.townPsgc === LEGAZPI)!.psgc;
+      expect((await daraga.get(`/api/officer/map/barangays/${theirs}`)).status).toBe(404);
+      expect((await daraga.get(`/api/officer/map/barangays/${centre.psgc}?week=2020-W01`)).status).toBe(404);
+      expect((await api.client().get(`/api/officer/map/barangays/${centre.psgc}`)).status).toBe(401);
+    });
+
+    it("counts cases that name no purok apart from the puroks", async () => {
+      const text = purokFile().replace(`${week(20)},"${centre.name}",Purok 2,1`, `${week(20)},"${centre.name}",,1`);
+      // a week with both a total and purok rows is refused, so the unrecorded case goes in another week of the window
+      const split = text.replace(`${week(20)},"${centre.name}",,1`, "").replace(`${week(19)},"${centre.name}",purok 1,1`, `${week(19)},"${centre.name}",,1`);
+      const done = await daraga.request("POST", "/api/officer/cases/import?label=SYNTHETIC&name=d.csv", split, { "content-type": "text/csv" });
+      expect(done.status).toBe(200);
+      expect((await daraga.get(`/api/officer/map/barangays/${centre.psgc}`)).body).toMatchObject({ total: 5, unrecorded: 1, puroks: [{ name: "Purok 1", cases: 4 }] });
+    });
+
+    /** "lat,lon" of a point inside the first barangay's outline, found on a grid around its centroid. */
+    const insidePoint = () => {
+      const shape = townOutlines(DARAGA).barangays.find((b) => b.psgc === centre.psgc)!;
+      for (let i = 0; i < 2000; i++) {
+        const lat = centre.lat + ((i % 50) - 25) * 0.0002;
+        const lon = centre.lon + (Math.floor(i / 50) - 20) * 0.0002;
+        const [x, y] = townProjector(DARAGA)(lat, lon);
+        if (insideRings(shape.rings, x, y)) return `${lat},${lon}`;
+      }
+      throw new Error("no point found inside the outline");
+    };
+    const write = (lines: string[]) => fs.writeFileSync(tmp, ["psgc,purok,lat,lon,source", ...lines].join("\n") + "\n");
+
+    it("takes approximate locations only from a valid file, and draws none from the empty one", () => {
+      expect(loadPurokLocations(barangays).size).toBe(0);
+      const other = townOutlines(DARAGA).barangays.find((b) => b.psgc !== centre.psgc)!;
+      const good = insidePoint();
+      write([`${centre.psgc},Purok 1,${good},test file`]);
+      expect(loadPurokLocations(barangays, tmp).get(centre.psgc)!.get("purok 1")).toMatchObject({ name: "Purok 1", source: "test file" });
+      const bad = (line: string, message: RegExp) => {
+        write([line]);
+        expect(() => loadPurokLocations(barangays, tmp)).toThrow(message);
+      };
+      bad(`${centre.psgc},Purok 1,${good},`, /needs its source/);
+      bad(`${centre.psgc},Purok 1,north,east,x`, /must be numbers/);
+      bad(`0000000000,Purok 1,${good},x`, /not a registered barangay/);
+      bad(`${other.psgc},Purok 1,${good},x`, /outside the barangay's outline/);
+      bad(`${centre.psgc},"<b>Purok</b>",${good},x`, /not a valid purok name/);
+      write([`${centre.psgc},Purok 1,${good},a`, `${centre.psgc},purok  1,${good},b`]);
+      expect(() => loadPurokLocations(barangays, tmp)).toThrow(/appears twice/);
+    });
+
+    it("sends a location to the panel, with its source, and lists a purok that has a location but no cases", () => {
+      write([`${centre.psgc},Purok 9,${insidePoint()},the BHWs`]);
+      const panel = purokPanel(api.db, DARAGA, centre.psgc, "", tmp);
+      expect(panel.puroks.find((p) => p.name === "Purok 9")).toMatchObject({ cases: 0, cluster: false, location: { source: "the BHWs" } });
+      expect(panel.puroks.filter((p) => p.location)).toHaveLength(1);
+    });
   });
 
   it("gives each town its own outlines, on one scale with its centroids", async () => {

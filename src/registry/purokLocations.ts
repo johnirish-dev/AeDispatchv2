@@ -1,0 +1,54 @@
+// Approximate purok locations for the cluster map: data/registry/purok_locations.csv, optional and kept
+// by hand. One point per purok, each with its source (for example OpenStreetMap, whose data is ODbL and
+// must be credited, or the BHWs). The file is empty until the health office or a source provides points.
+//
+// Privacy: a point is where a purok roughly is, never a household. It is shown only to the officer, as a
+// marker labelled "approximate purok location", never as a boundary.
+
+import path from "node:path";
+import { Barangay } from "./barangays";
+import { REGISTRY_DIR, readTable } from "./files";
+import { insideRings, townOutlines, townProjector } from "./outlines";
+import { purokKey } from "./puroks";
+
+export const PUROK_LOCATIONS_FILE = path.join(REGISTRY_DIR, "purok_locations.csv");
+export const PUROK_LOCATION_COLUMNS = ["psgc", "purok", "lat", "lon", "source"] as const;
+
+// the same rule as a purok name in a case file (src/services/ingestion/caseFile.ts)
+const MAX_PUROK = 40;
+const PUROK_CHARACTERS = /^[\p{L}\p{M}\p{N} .,'’()/#&–-]*$/u;
+
+export interface PurokLocation {
+  name: string;
+  lat: number;
+  lon: number;
+  source: string;
+}
+
+/** psgc -> purokKey -> the point. Stops, listing every problem, if the file is wrong. */
+export function loadPurokLocations(barangays: readonly Barangay[], file: string = PUROK_LOCATIONS_FILE): Map<string, Map<string, PurokLocation>> {
+  const known = new Map(barangays.map((b) => [b.psgc, b]));
+  const out = new Map<string, Map<string, PurokLocation>>();
+  const problems: string[] = [];
+  readTable(file, PUROK_LOCATION_COLUMNS).forEach((r, i) => {
+    const where = `line ${i + 2}`;
+    const barangay = known.get(r.psgc);
+    const name = r.purok.trim().replace(/\s+/g, " ");
+    const lat = Number(r.lat);
+    const lon = Number(r.lon);
+    const source = r.source.trim();
+    if (!barangay) return void problems.push(`${where}: "${r.psgc}" is not a registered barangay`);
+    if (name === "") return void problems.push(`${where}: the purok name is empty`);
+    if ([...name].length > MAX_PUROK || !PUROK_CHARACTERS.test(name)) return void problems.push(`${where}: "${name}" is not a valid purok name (at most ${MAX_PUROK} characters; letters, numbers, spaces and . , ' - ( ) / # & only)`);
+    if (source === "") return void problems.push(`${where}: a location needs its source`);
+    if (r.lat.trim() === "" || r.lon.trim() === "" || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return void problems.push(`${where}: the latitude and longitude must be numbers`);
+    const byKey = out.get(r.psgc) ?? out.set(r.psgc, new Map()).get(r.psgc)!;
+    if (byKey.has(purokKey(name))) return void problems.push(`${where}: ${barangay.name}, ${name} appears twice`);
+    const shape = townOutlines(barangay.townPsgc).barangays.find((b) => b.psgc === r.psgc);
+    const [x, y] = townProjector(barangay.townPsgc)(lat, lon);
+    if (!shape || !insideRings(shape.rings, x, y)) return void problems.push(`${where}: ${barangay.name}, ${name} is outside the barangay's outline`);
+    byKey.set(purokKey(name), { name, lat, lon, source });
+  });
+  if (problems.length) throw new Error(`${problems.length} problem(s) in ${path.basename(file)}: ${problems.join("; ")}`);
+  return out;
+}

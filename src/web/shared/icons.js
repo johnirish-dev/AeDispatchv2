@@ -6,6 +6,7 @@ import { s } from "./dom.js";
 
 const PATHS = {
   overview: ["M4 5h7v7H4z", "M13 5h7v4h-7z", "M13 11h7v8h-7z", "M4 14h7v5H4z"],
+  map: ["M9 4L3 6.5v13L9 17l6 3 6-2.5v-13L15 7z", "M9 4v13", "M15 7v13"],
   queue: ["M9 20V8h6v12", "M3 20v-6h6", "M15 20v-4h6", "M3 20h18", "M12 3.5v1.5"], // a podium: who ranks first
   import: ["M12 15V4", "M8 8l4-4 4 4", "M5 15v4h14v-4"],
   decisions: ["M9 4h6v3H9z", "M7 5.5H6a1 1 0 00-1 1V19a1 1 0 001 1h12a1 1 0 001-1V6.5a1 1 0 00-1-1h-1", "M9 13.5l2 2 4-4"],

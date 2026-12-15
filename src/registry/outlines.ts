@@ -26,9 +26,25 @@ export interface Outlines {
   barangays: { psgc: string; name: string; x: number; y: number; rings: Ring[] }[];
 }
 
-const cache = new Map<string, Outlines>();
+/** A point in latitude and longitude on the same scale as the outlines. */
+export type Projector = (lat: number, lon: number) => [number, number];
 
-function build(townPsgc: string, barangays: readonly Barangay[]): Outlines {
+const cache = new Map<string, { outlines: Outlines; project: Projector }>();
+
+/** Whether the point lies inside the rings (even-odd, so holes count as outside). */
+export function insideRings(rings: readonly Ring[], x: number, y: number): boolean {
+  let inside = false;
+  for (const ring of rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i];
+      const [xj, yj] = ring[j];
+      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+function build(townPsgc: string, barangays: readonly Barangay[]): { outlines: Outlines; project: Projector } {
   const town = loadTowns().find((t) => t.psgc === townPsgc);
   if (!town) throw new AppError(404, "No outlines are stored for this town.");
   const file = path.join(REGISTRY_DIR, "..", path.basename(town.boundaryFile));
@@ -49,7 +65,7 @@ function build(townPsgc: string, barangays: readonly Barangay[]): Outlines {
   const perLon = METRES_PER_DEGREE_LON_AT_EQUATOR * Math.cos((((north + Math.min(...lats)) / 2) * Math.PI) / 180);
   const x = (lon: number) => Math.round((lon - west) * perLon);
   const y = (lat: number) => Math.round((north - lat) * METRES_PER_DEGREE_LAT);
-  return {
+  const outlines: Outlines = {
     attribution: ATTRIBUTION,
     width: x(Math.max(...lons)),
     height: y(Math.min(...lats)),
@@ -58,9 +74,13 @@ function build(townPsgc: string, barangays: readonly Barangay[]): Outlines {
       rings: rings.get(b.psgc)!.map((ring) => ring.map(([lon, lat]): [number, number] => [x(lon), y(lat)])),
     })),
   };
+  return { outlines, project: (lat, lon) => [x(lon), y(lat)] };
 }
 
 /** Read once per town: the files do not change while the app runs. */
-export function townOutlines(townPsgc: string): Outlines {
+function built(townPsgc: string) {
   return cache.get(townPsgc) ?? cache.set(townPsgc, build(townPsgc, loadBarangays())).get(townPsgc)!;
 }
+
+export const townOutlines = (townPsgc: string): Outlines => built(townPsgc).outlines;
+export const townProjector = (townPsgc: string): Projector => built(townPsgc).project;

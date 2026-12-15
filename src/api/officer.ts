@@ -12,7 +12,7 @@ import { checkCases, fileLabel, importCases, missingRowsOf } from "../services/c
 import { databaseLabel } from "../services/dataLabel";
 import { STATUSES, barangayDetail, decide, decisionList, recordVisit, setStatus } from "../services/decisions";
 import { CaseFileError } from "../services/ingestion/caseFile";
-import { townMap } from "../services/scoring/map";
+import { purokPanel, townMap } from "../services/scoring/map";
 import { townOverview } from "../services/scoring/overview";
 import { scoreTown } from "../services/scoring/score";
 import * as v from "../validate";
@@ -56,6 +56,11 @@ export function officerRoutes(db: Db): Router {
   router.get("/map", (req, res) => {
     const psgc = req.officer!.townPsgc;
     res.json({ town: { psgc, name: loadTowns().find((t) => t.psgc === psgc)?.name }, dataLabel: databaseLabel(db) ?? null, ...townMap(db, psgc, query(req, "week")) });
+  });
+
+  // one barangay's puroks with exact counts: the officer's own data, so kept out of /map
+  router.get("/map/barangays/:psgc", (req, res) => {
+    res.json(purokPanel(db, req.officer!.townPsgc, req.params.psgc, query(req, "week")));
   });
 
   router.get("/map/outlines", (req, res) => {
