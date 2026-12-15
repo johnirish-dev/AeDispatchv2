@@ -8,7 +8,7 @@ import { clear, h, showState } from "../shared/dom.js";
 import { icon } from "../shared/icons.js";
 import { mountShell } from "../shared/shell.js";
 import { strings } from "../shared/strings.js";
-import { clusterBadge, clusterCard, day, fullDay, levelBadge, problemNote, statusNote, weekLine, weekText } from "./parts.js";
+import { clusterBadge, clusterCard, day, fullDay, levelBadge, nameLink, problemNote, statusNote, weekLine, weekText } from "./parts.js";
 
 const t = strings.officer.overview;
 const QUEUE_HREF = "/officer/queue.html";
@@ -68,7 +68,7 @@ function group(title, rows) {
         h(
           "li",
           { class: "list__item" },
-          h("div", { class: "list__text" }, h("span", { class: "list__title" }, row.name), row.reason ? h("span", { class: "list__sub" }, strings.officer.shared.reason(row.reason)) : null),
+          h("div", { class: "list__text" }, h("span", { class: "list__title" }, nameLink(row)), row.reason ? h("span", { class: "list__sub" }, strings.officer.shared.reason(row.reason)) : null),
           h("span", { class: "marks" }, levelBadge(row), clusterBadge(row)),
         ),
       ),

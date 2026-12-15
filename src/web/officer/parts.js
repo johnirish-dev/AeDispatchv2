@@ -15,6 +15,9 @@ export const fullDay = (date) => words({ day: "numeric", month: "short", year: "
 /** "2026-W48 (23 Nov to 29 Nov)". */
 export const weekText = (week) => t.week(week.label, day(week.start), day(week.end));
 
+export const barangayHref = (psgc) => `/officer/barangay.html?psgc=${encodeURIComponent(psgc)}`;
+export const nameLink = (row) => h("a", { class: "row-link", href: barangayHref(row.psgc) }, row.name);
+
 export const levelBadge = (row) =>
   h("span", { class: `badge ${row.level === null ? "badge--dashed" : BADGES[row.level]}` }, row.level === null ? t.notScored : t.levels[row.level]);
 
@@ -65,7 +68,7 @@ export function clusterList(data) {
         h(
           "div",
           { class: "list__text" },
-          h("span", { class: "list__title" }, row.name),
+          h("span", { class: "list__title" }, nameLink(row)),
           h("span", { class: "marks" }, clusterBadge(row), row.level === null ? null : levelBadge(row), row.newThisWeek ? h("span", { class: "badge" }, t.new) : null),
           h("span", { class: "list__sub" }, clusterNote(row)),
           row.reason ? h("span", { class: "list__sub" }, t.reason(row.reason)) : null,

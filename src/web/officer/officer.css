@@ -765,3 +765,42 @@ a.house { color: inherit; text-decoration: none; }
   .card-only { display: inline; }
   .temp { flex-wrap: wrap; white-space: normal; border-radius: var(--r-md); }
 }
+
+/* ---------- decisions and the barangay page ---------- */
+/* this page's header holds the marks and the week too, so it scrolls away instead of staying at the top */
+.page-head--scrolls, .page-head--scrolls::after { position: static; }
+.page-head--scrolls::after { content: none; }
+.pick-all { display: flex; align-items: center; gap: var(--s-3); min-height: 44px; margin-bottom: var(--s-2); }
+.pick-all input { flex: none; width: 20px; height: 20px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); margin-top: var(--s-4); }
+.list__item--pick { justify-content: flex-start; }
+.list--wrap .list__item--pick { align-items: flex-start; flex-wrap: nowrap; }
+.list__item--pick input[type="checkbox"] { flex: none; width: 20px; height: 20px; margin-top: 2px; }
+.status-select { width: auto; min-width: 160px; }
+/* on a phone the status goes under the text instead of over it */
+.list--wrap .list__item:has(.status-select) { flex-wrap: wrap; }
+.list__item:has(.status-select) .list__text { flex: 1 1 220px; }
+.choices { display: grid; gap: var(--s-2); margin: 0 0 var(--s-3); padding: 0; border: 0; }
+.notice { display: grid; gap: var(--s-3); margin-top: var(--s-3); }
+.notice__language { max-width: 240px; }
+.notice__chat { width: 100%; }
+.notice__page { display: grid; gap: var(--s-2); max-width: 640px; padding: var(--s-5); border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); overflow-wrap: anywhere; }
+.notice__flag { padding: var(--s-2) var(--s-3); border: 2px solid var(--ink); font-weight: 700; }
+.notice__title { font-size: var(--fs-xl); font-weight: 700; }
+.notice__page dl { display: grid; gap: var(--s-2); }
+.notice__page dt { font-weight: 700; }
+.notice__page dd { margin: 0; }
+/* printing a notice: the sheet holds the notice and nothing else */
+@media print {
+  .main:has(.notice-card) > :not(.stack),
+  .content:has(.notice-card) > .data-label,
+  .stack:has(> .notice-card) > :not(.notice-card),
+  .notice-card > :not(.notice),
+  .notice > :not(.notice__page) { display: none !important; }
+  .notice__page { border: 0; padding: 0; max-width: none; }
+  /* an unapproved wording cannot be printed, not even from the browser's own menu */
+  .notice__page--draft { display: none !important; }
+}
+/* the factor table fits a phone: both columns wrap, the value sits under the factor's name */
+.table.table--factors th, .table.table--factors td { padding-inline: var(--s-3); white-space: normal; }
+.table--factors .list__sub { display: block; }

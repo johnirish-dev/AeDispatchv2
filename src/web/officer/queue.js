@@ -7,7 +7,7 @@ import { announce, clear, h, showState } from "../shared/dom.js";
 import { icon } from "../shared/icons.js";
 import { mountShell } from "../shared/shell.js";
 import { strings } from "../shared/strings.js";
-import { clusterBadge, clusterCard, clusterNote, levelBadge, problemNote, statusNote, weekLine, weekText } from "./parts.js";
+import { clusterBadge, clusterCard, clusterNote, levelBadge, nameLink, problemNote, statusNote, weekLine, weekText } from "./parts.js";
 
 const t = strings.officer.queue;
 const shared = strings.officer.shared;
@@ -37,7 +37,7 @@ function row(b, rank, listed, current) {
   return h(
     "tr",
     {},
-    h("th", { scope: "row", class: "c-name" }, h("span", { class: "rank" }, `${rank}.`), " ", b.name),
+    h("th", { scope: "row", class: "c-name" }, h("span", { class: "rank" }, `${rank}.`), " ", nameLink(b)),
     h("td", { class: "c-risk" }, levelBadge(b)),
     h("td", { class: "c-score" }, h("span", { class: "card-only" }, t.score, " "), b.probability.toFixed(3)),
     h(
@@ -103,7 +103,7 @@ function notScored(data) {
         h(
           "tr",
           {},
-          h("th", { scope: "row", class: "c-name" }, b.name, " ", clusterBadge(b)),
+          h("th", { scope: "row", class: "c-name" }, nameLink(b), " ", clusterBadge(b)),
           h("td", { class: "c-action" }, shared.reason(b.reason), clusterNote(b) ? h("span", { class: "status-note" }, clusterNote(b)) : null),
         ),
       ),

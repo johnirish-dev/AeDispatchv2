@@ -237,6 +237,45 @@ ALTER TABLE score ADD COLUMN window_total INTEGER CHECK (window_total >= 0);
 ALTER TABLE score_missing ADD COLUMN window_total INTEGER CHECK (window_total >= 0);
 `;
 
+// The officer's actions, replacing the unused tables of 007: a decision can be made without scores,
+// a rejection can be changed with both kept, and a cluster also records the team visit. Rows are only
+// added; the latest one is in force. An item is one barangay over consecutive listed weeks.
+const ACTIONS = `
+CREATE TABLE action_item (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  psgc TEXT NOT NULL REFERENCES barangay(psgc),
+  week TEXT NOT NULL,
+  basis TEXT NOT NULL CHECK (basis IN ('model', 'possible', 'confirmed')),
+  snapshot TEXT NOT NULL,
+  run_id INTEGER REFERENCES score_run(id),
+  created_at TEXT NOT NULL
+);
+CREATE TABLE action_decision (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  item_id INTEGER NOT NULL REFERENCES action_item(id),
+  decision TEXT NOT NULL CHECK (decision IN ('confirmed', 'rejected')),
+  reason TEXT NOT NULL DEFAULT '',
+  officer_id INTEGER NOT NULL REFERENCES staff_user(id),
+  at TEXT NOT NULL,
+  CHECK (decision <> 'rejected' OR length(trim(reason)) > 0)
+);
+CREATE TABLE team_visit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  item_id INTEGER NOT NULL REFERENCES action_item(id),
+  visit INTEGER NOT NULL CHECK (visit IN (0, 1)),
+  reason TEXT NOT NULL DEFAULT '',
+  officer_id INTEGER NOT NULL REFERENCES staff_user(id),
+  at TEXT NOT NULL
+);
+CREATE TABLE action_status (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  item_id INTEGER NOT NULL REFERENCES action_item(id),
+  status TEXT NOT NULL CHECK (status IN ('not_started', 'in_progress', 'done')),
+  officer_id INTEGER NOT NULL REFERENCES staff_user(id),
+  at TEXT NOT NULL
+);
+`;
+
 export const MIGRATIONS: Migration[] = [
   { name: "001_staff", sql: STAFF },
   { name: "002_registry", sql: REGISTRY },
@@ -250,4 +289,5 @@ export const MIGRATIONS: Migration[] = [
   { name: "010_possible_cluster", sql: POSSIBLE_CLUSTER },
   { name: "011_cluster_basis", sql: CLUSTER_BASIS },
   { name: "012_cluster_count", sql: CLUSTER_COUNT },
+  { name: "013_actions", sql: ACTIONS },
 ];
