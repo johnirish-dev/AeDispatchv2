@@ -18,21 +18,21 @@ export const strings = {
   },
 
   // The Search and Destroy notice, one set of words per language; the officer picks the language
-  // when copying or printing. DRAFTS: copying and printing stay off for a language until its
-  // wording is approved and `approved` is set to true here.
+  // when copying or printing. Copying and printing are off for a language while `approved` is
+  // false here; changed wording is approved again before it is turned back on.
   // THE FILIPINO WORDING NEEDS REVIEW BY A NATIVE SPEAKER ON THE TEAM (`reviewed.fil`).
   notice: {
-    approved: { en: false, fil: false },
+    approved: { en: true, fil: true },
     reviewed: { en: true, fil: false },
     en: {
       locale: "en-PH",
       draft: "DRAFT. NOT APPROVED FOR USE.",
       synthetic: "SYNTHETIC TEST DATA. This is not a real notice.",
       title: "Search and Destroy Notice",
-      labels: { barangay: "Barangay", week: "Week", why: "Why", where: "Where", what: "What to do" },
-      week: (label, from, to) => `${label} (${from} to ${to})`,
+      labels: { barangay: "Barangay", issued: "Issued", why: "Why", where: "Where", what: "What to do" },
+      issued: (date) => `${date}. Please do this week.`,
       why: {
-        model: "The health office's ranking model expects a higher risk of dengue here in the two weeks after the week above. No cluster has been found.",
+        model: "Dengue risk here is expected to rise in the next two weeks. No cluster has been found yet.",
         confirmed: "There is a cluster of dengue cases here.",
         byTotal: "There is a cluster of dengue cases here (based on the barangay total; purok not recorded).",
         byCount: "There is a cluster of dengue cases here (confirmed by count; purok not recorded).",
@@ -49,10 +49,10 @@ export const strings = {
       draft: "BURADOR. HINDI PA APRUBADO PARA GAMITIN.",
       synthetic: "SYNTHETIC NA DATOS PANSUBOK. Hindi ito totoong abiso.",
       title: "Abiso sa Search and Destroy",
-      labels: { barangay: "Barangay", week: "Linggo", why: "Bakit", where: "Saan", what: "Ano ang gagawin" },
-      week: (label, from, to) => `${label} (${from} hanggang ${to})`,
+      labels: { barangay: "Barangay", issued: "Inilabas", why: "Bakit", where: "Saan", what: "Ano ang gagawin" },
+      issued: (date) => `${date}. Pakigawa ngayong linggo.`,
       why: {
-        model: "Ayon sa modelo ng pagraranggo ng health office, mas mataas ang panganib ng dengue rito sa dalawang linggo pagkatapos ng linggong nakasaad. Wala pang nakitang kumpol ng kaso.",
+        model: "Inaasahang tataas ang panganib ng dengue rito sa susunod na dalawang linggo. Wala pang nakitang kumpol ng kaso.",
         confirmed: "May kumpol (cluster) ng mga kaso ng dengue rito.",
         byTotal: "May kumpol (cluster) ng mga kaso ng dengue rito (batay sa kabuuan ng barangay; hindi naitala ang purok).",
         byCount: "May kumpol (cluster) ng mga kaso ng dengue rito (nakumpirma sa bilang; hindi naitala ang purok).",
@@ -189,7 +189,7 @@ export const strings = {
       saved: (n) => `${n} ${n === 1 ? "recommendation" : "recommendations"} confirmed.`,
       decided: (n) => `Decided This Week (${n})`,
       followUp: (n) => `Confirmed Earlier (${n})`,
-      followUpNote: "No longer on the list. What is not done stays here.",
+      followUpNote: "No longer on the list, or waiting to be decided again. What is not done stays here.",
       since: (week) => `since ${week}`,
       modelOnly: "Model score",
     },

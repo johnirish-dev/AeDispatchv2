@@ -1,12 +1,12 @@
 // What the officer decides about the barangays on the current week's list, and what is kept of it.
-// An item is one barangay over consecutive listed weeks, so a still recommended one keeps its first
-// decision; a cluster that becomes confirmed is a new item and is decided again. Nothing here feeds
-// the score or the evaluation, and nothing is sent anywhere.
+// An item is one barangay over consecutive listed weeks, so a still recommended one keeps its
+// decision, also when its situation eases. When it gets more serious (model only, then possible
+// cluster, then confirmed cluster) it is a new item and is decided again. Nothing here feeds the
+// score or the evaluation, and nothing is sent anywhere.
 
 import type { Db } from "../db/connection";
 import { AppError } from "../errors";
 import { listBarangays } from "../registry/barangays";
-import { WeekCalendar } from "../registry/weekCalendar";
 import { purokKey } from "../registry/puroks";
 import { databaseLabel } from "./dataLabel";
 import type { ModelFile } from "./modelInstall";
@@ -66,7 +66,7 @@ interface Item {
 }
 
 const basisOf = (row: QueueRow): Basis => (row.cluster ? "confirmed" : row.possibleTotal !== null ? "possible" : "model");
-const rank = (basis: Basis) => (basis === "confirmed" ? 1 : 0);
+const RANK: Record<Basis, number> = { model: 0, possible: 1, confirmed: 2 };
 const NOTHING: ItemState = { itemId: null, since: null, decision: null, visit: null, status: null };
 
 /** The barangays on the current week's list: its clusters in their order, then the others by the model. */
@@ -120,7 +120,7 @@ type Current = ReturnType<typeof current>;
 /** The item a listed barangay belongs to, if one still holds. */
 function openItem(db: Db, now: Current, row: QueueRow): Item | undefined {
   const item = lastItem(db, row.psgc);
-  return item && rank(item.basis) >= rank(basisOf(row)) && now.ready!.listedSince(row.psgc, item.week) ? item : undefined;
+  return item && RANK[item.basis] >= RANK[basisOf(row)] && now.ready!.listedSince(row.psgc, item.week) ? item : undefined;
 }
 
 function listed(db: Db, now: Current, row: QueueRow): ListedRow {
@@ -225,9 +225,6 @@ export function barangayDetail(db: Db, townPsgc: string, psgc: string, options: 
      ) e JOIN action_item i ON i.id = e.item_id JOIN staff_user u ON u.id = e.officer_id WHERE i.psgc = ? ORDER BY e.at DESC`,
   ).all(psgc) as { kind: "decision" | "visit" | "status"; value: string; reason: string; at: string; by: string; week: string }[];
 
-  const calendar = now.ready?.calendar ?? WeekCalendar.load();
-  const noticeWeek = found ? now.overview.week! : item && calendar.week(item.week);
-
   return {
     barangay: { psgc, name: barangay.name },
     problem: now.overview.problem,
@@ -238,19 +235,20 @@ export function barangayDetail(db: Db, townPsgc: string, psgc: string, options: 
     state: row ? null : item ? { ...state, basis: item.basis } : null,
     evidence,
     explanation: explanation(db, townPsgc, psgc),
-    notice: facts && { ...facts, week: noticeWeek!, dataLabel: databaseLabel(db) ?? null },
+    notice: facts && { ...facts, dataLabel: databaseLabel(db) ?? null },
     history,
   };
 }
 
+const snapshotOf = (db: Db, now: Current, row: QueueRow) => JSON.stringify({ ...factsOf(db, now, row), level: row.level, probability: row.probability });
+
 function itemFor(db: Db, now: Current, row: QueueRow, at: string): number {
   const open = openItem(db, now, row);
   if (open) return open.id;
-  const snapshot = JSON.stringify({ ...factsOf(db, now, row), level: row.level, probability: row.probability });
   const run = db.prepare("SELECT id FROM score_run WHERE town_psgc = ? AND decision_week = ? ORDER BY id DESC LIMIT 1")
     .get(now.ready!.context.town, now.ready!.week) as { id: number } | undefined;
   return Number(db.prepare("INSERT INTO action_item (psgc, week, basis, snapshot, run_id, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(row.psgc, now.ready!.week, basisOf(row), snapshot, run?.id ?? null, at).lastInsertRowid);
+    .run(row.psgc, now.ready!.week, basisOf(row), snapshotOf(db, now, row), run?.id ?? null, at).lastInsertRowid);
 }
 
 /** The listed row of an own-town barangay in the week the officer was looking at. */
@@ -276,6 +274,10 @@ export function decide(db: Db, officer: Officer, input: { week: string; psgcs: s
         if (input.decision === "confirmed") continue;
         throw new AppError(409, "This recommendation is already confirmed.");
       }
+      // An item opened at a higher level (by a team visit, or rejected then) holds the level it is
+      // decided at now, so that rising to that level again is decided again.
+      db.prepare("UPDATE action_item SET basis = ?, snapshot = ? WHERE id = ? AND basis <> ?")
+        .run(basisOf(row), snapshotOf(db, now, row), itemId, basisOf(row));
       db.prepare("INSERT INTO action_decision (item_id, decision, reason, officer_id, at) VALUES (?, ?, ?, ?, ?)")
         .run(itemId, input.decision, input.decision === "rejected" ? input.reason : "", officer.id, at);
     }

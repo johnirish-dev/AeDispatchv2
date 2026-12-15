@@ -127,7 +127,8 @@ function noticeCard(data) {
   });
 
   function draw() {
-    const notice = composeNotice(language, data.notice, data.barangay.name, town);
+    const compose = () => composeNotice(language, data.notice, data.barangay.name, town);
+    const notice = compose();
     const text = chatText(notice);
     const approved = strings.notice.approved[language];
     const area = h("textarea", { class: "textarea notice__chat", id: "notice-chat", rows: text.split("\n").length + 4, readonly: true, lang: language });
@@ -135,8 +136,9 @@ function noticeCard(data) {
     const copied = h("span", { class: "muted", role: "status" });
     const copy = h("button", { class: "btn btn--primary", type: "button", disabled: !approved }, t.copy);
     copy.addEventListener("click", async () => {
+      refresh();
       try {
-        await navigator.clipboard.writeText(text);
+        await navigator.clipboard.writeText(area.value);
         copied.textContent = t.copied;
       } catch {
         area.select();
@@ -145,6 +147,15 @@ function noticeCard(data) {
     });
     const print = h("button", { class: "btn", type: "button", disabled: !approved }, t.print);
     print.addEventListener("click", () => window.print());
+    const values = notice.lines.map(([, value]) => h("dd", {}, value));
+    // the issue date is the day it goes out, so a page left open overnight is brought up to date
+    const refresh = () => {
+      const fresh = compose();
+      area.value = chatText(fresh);
+      fresh.lines.forEach(([, value], i) => (values[i].textContent = value));
+    };
+    // also when printing is started from the browser's own menu
+    window.onbeforeprint = refresh;
     clear(holder).append(
       ...[
         approved ? null : h("p", { class: "banner banner--warn" }, t.draft),
@@ -157,7 +168,7 @@ function noticeCard(data) {
           { class: `notice__page${approved ? "" : " notice__page--draft"}`, lang: language },
           ...notice.warnings.map((text) => h("p", { class: "notice__flag" }, text)),
           h("p", { class: "notice__title" }, notice.title),
-          h("dl", {}, ...notice.lines.map(([label, value]) => h("div", {}, h("dt", {}, label), h("dd", {}, value)))),
+          h("dl", {}, ...notice.lines.map(([label], i) => h("div", {}, h("dt", {}, label), values[i]))),
           h("p", {}, notice.closing),
           h("p", {}, notice.from),
         ),

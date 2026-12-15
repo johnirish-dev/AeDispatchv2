@@ -79,6 +79,29 @@ describe("decisions on the current list", () => {
     expect(one(db, 22, ALCALA)).toMatchObject({ basis: "confirmed", needsDecision: true, itemId: null });
   });
 
+  it("keeps the decision when a confirmed cluster drops to possible, and when it comes back", () => {
+    const { db, officer } = setup();
+    add(db, officer, 19, [[18, ALCALA, "1", 3], [19, ALCALA, "1", 1]]);
+    expect(one(db, 21, ALCALA).basis).toBe("confirmed");
+    decide(db, officer, { week: label(21), psgcs: [ALCALA], decision: "confirmed", reason: "" }, at(21));
+    const { itemId } = one(db, 21, ALCALA);
+    add(db, officer, 20, [[18, ALCALA, "1", 3], [19, ALCALA, "1", 1], [20, ALCALA, "", 4]]);
+    expect(one(db, 22, ALCALA)).toMatchObject({ basis: "possible", newThisWeek: false, needsDecision: false, itemId });
+    add(db, officer, 21, [[18, ALCALA, "1", 3], [19, ALCALA, "1", 1], [20, ALCALA, "", 4], [21, ALCALA, "1", 3]]);
+    expect(one(db, 23, ALCALA)).toMatchObject({ basis: "confirmed", needsDecision: false, itemId });
+  });
+
+  it("holds the level it was decided at, not the one a team visit was recorded at", () => {
+    const { db, officer } = setup();
+    add(db, officer, 19, [[18, ALCALA, "1", 3], [19, ALCALA, "1", 1]]);
+    recordVisit(db, officer, { week: label(21), psgc: ALCALA, visit: true, reason: "" }, at(21));
+    add(db, officer, 20, [[18, ALCALA, "1", 3], [19, ALCALA, "1", 1], [20, ALCALA, "", 4]]);
+    decide(db, officer, { week: label(22), psgcs: [ALCALA], decision: "confirmed", reason: "" }, at(22));
+    expect(one(db, 22, ALCALA)).toMatchObject({ basis: "possible", since: label(21), visit: { visit: true } });
+    add(db, officer, 21, [[18, ALCALA, "1", 3], [19, ALCALA, "1", 1], [20, ALCALA, "", 4], [21, ALCALA, "1", 3]]);
+    expect(one(db, 23, ALCALA)).toMatchObject({ basis: "confirmed", needsDecision: true, itemId: null });
+  });
+
   it("keeps a changed rejection on record, never changes a confirmation, and needs a reason", () => {
     const { db, officer } = setup();
     add(db, officer, 19, [[19, ALCALA, "", 4]]);
@@ -138,7 +161,7 @@ describe("decisions on the current list", () => {
     const notice = (psgc: string) => barangayDetail(db, DARAGA, psgc, at(21)).notice!;
     expect(notice(ALCALA)).toMatchObject({ basis: "confirmed", puroks: ["PUROK 2"], wholeBarangay: false, byTotal: false, dataLabel: "SYNTHETIC" });
     expect(notice(ANISLAG)).toMatchObject({ puroks: [], wholeBarangay: true, byTotal: true });
-    expect(Object.keys(notice(ALCALA)).sort()).toEqual(["basis", "byCount", "byTotal", "dataLabel", "puroks", "week", "wholeBarangay"]);
+    expect(Object.keys(notice(ALCALA)).sort()).toEqual(["basis", "byCount", "byTotal", "dataLabel", "puroks", "wholeBarangay"]);
   });
 
   it("decides a barangay the model alone puts on the list, with its puroks and the run", () => {
@@ -156,7 +179,21 @@ describe("decisions on the current list", () => {
     expect(notice!.puroks.slice(0, 3)).toEqual(["Purok 1", "Purok 2", "Purok 3"]);
     // once it has left the list, the notice is what was confirmed, without the score kept beside it
     const later = barangayDetail(db, DARAGA, ALCALA, at(48));
-    expect(Object.keys(later.notice!).sort()).toEqual(["basis", "byCount", "byTotal", "dataLabel", "puroks", "week", "wholeBarangay"]);
+    expect(Object.keys(later.notice!).sort()).toEqual(["basis", "byCount", "byTotal", "dataLabel", "puroks", "wholeBarangay"]);
+  });
+
+  it("decides again when a barangay the model listed becomes a possible cluster", () => {
+    const { db, officer } = setup();
+    const spread = (w: number) => Array.from({ length: 12 }, (_, i): Row => [w, ALCALA, `Purok ${i + 1}`, 1]);
+    add(db, officer, 39, [38, 39].flatMap(spread));
+    scoreTown(db, DARAGA, at(41, stored));
+    decide(db, officer, { week: label(41), psgcs: [ALCALA], decision: "confirmed", reason: "" }, at(41, stored));
+    // a week with only a barangay total: with the purok counts before it, possibly a cluster
+    add(db, officer, 40, [...[38, 39].flatMap(spread), [40, ALCALA, "", 4]]);
+    scoreTown(db, DARAGA, at(42, stored));
+    const row = decisionList(db, DARAGA, at(42, stored)).items.find((r) => r.psgc === ALCALA)!;
+    expect(row).toMatchObject({ basis: "possible", newThisWeek: false, needsDecision: true, itemId: null });
+    expect(decisionList(db, DARAGA, at(42, stored)).followUp).toMatchObject([{ psgc: ALCALA, basis: "model" }]);
   });
 
   it("explains a scored barangay with the run's own model", () => {

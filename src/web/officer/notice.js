@@ -4,7 +4,8 @@
 
 import { strings } from "../shared/strings.js";
 
-const day = (date, locale) => new Intl.DateTimeFormat(locale, { timeZone: "UTC", day: "numeric", month: "short" }).format(new Date(`${date}T00:00:00Z`));
+// the day on this computer, not the UTC day, which is still yesterday in the early morning here
+const day = (date, locale) => new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(date);
 
 /** Why the barangay is on the notice, with the label of a cluster that rests on less than a purok count. */
 function why(facts, words) {
@@ -20,18 +21,19 @@ function where(facts, words) {
 }
 
 /**
- * The notice in one language. `notice` is what the server gives, `barangay` and `town` are names.
+ * The notice in one language. `notice` is what the server gives, `barangay` and `town` are names,
+ * `issued` is the day it is handed out: the week of the case data is not on a notice.
  * The warnings go first, so text selected by hand or pasted elsewhere cannot pass for a real notice:
  * one while the wording is not approved, one for made-up data.
  */
-export function composeNotice(language, notice, barangay, town) {
+export function composeNotice(language, notice, barangay, town, issued = new Date()) {
   const words = strings.notice[language];
   return {
     warnings: [strings.notice.approved[language] ? null : words.draft, notice.dataLabel === "SYNTHETIC" ? words.synthetic : null].filter(Boolean),
     title: words.title,
     lines: [
       [words.labels.barangay, barangay],
-      [words.labels.week, words.week(notice.week.label, day(notice.week.start, words.locale), day(notice.week.end, words.locale))],
+      [words.labels.issued, words.issued(day(issued, words.locale))],
       [words.labels.why, why(notice, words)],
       [words.labels.where, where(notice, words)],
       [words.labels.what, words.what],
