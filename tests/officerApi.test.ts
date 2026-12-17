@@ -132,6 +132,13 @@ describe("the dashboard and queue over the API", () => {
     expect((await daraga.post("/api/officer/decisions", { week: "2026-W01", psgcs: ["0500503001"], decision: "maybe" })).status).toBe(400);
   });
 
+  it("sends the server clock with the overview, for the dashboard's date and time", async () => {
+    const before = Date.now();
+    const res = await daraga.get("/api/officer/overview");
+    expect(res.status).toBe(200);
+    expect(Math.abs(Date.parse(res.body.asOf) - before)).toBeLessThan(5000);
+  });
+
   it("shows each officer only their own town, whatever the request says, and writes nothing", async () => {
     for (const [client, town] of [[daraga, DARAGA], [legazpi, LEGAZPI]] as const) {
       await client.request("POST", "/api/officer/cases/import?label=SYNTHETIC&name=a.csv", file(town), csv);

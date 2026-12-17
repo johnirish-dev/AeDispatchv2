@@ -11,7 +11,7 @@ import { loadLabelPoints } from "../src/registry/labelPoints";
 import { loadTowns } from "../src/registry/towns";
 import { loadPurokLocations } from "../src/registry/purokLocations";
 import { installModel } from "../src/services/modelInstall";
-import { MIN_SHOWN, RATE_EDGE, MapBarangay, purokPanel, rateBin } from "../src/services/scoring/map";
+import { MIN_SHOWN, RATE_EDGE, MapBarangay, minShownFrom, purokPanel, rateBin } from "../src/services/scoring/map";
 import { Api, Client, startApi, TEST_PASSWORD } from "./apiHelpers";
 
 // these tests load two towns and draw thousands of permutations
@@ -62,8 +62,9 @@ describe("the cluster map", () => {
     expect(body).toMatchObject({ problem: null, dataLabel: "SYNTHETIC", town: { psgc: DARAGA }, rateBins: { minShown: MIN_SHOWN, edge: RATE_EDGE } });
     expect(body.weeks).toContain(body.week.label);
     expect(body.barangays.map((b: MapBarangay) => b.psgc).sort()).toEqual(daragaOwn.map((b) => b.psgc).sort());
-    // the two with 4 cases are confirmed clusters and leave the "fewer than 3" bin
-    const clusters = body.barangays.filter((b: MapBarangay) => b.cluster === "confirmed");
+    // the file has no purok, so the two with 4 cases are only possible clusters (never confirmed on the total); they leave the "fewer than 3" bin
+    expect(body.barangays.filter((b: MapBarangay) => b.cluster === "confirmed")).toEqual([]);
+    const clusters = body.barangays.filter((b: MapBarangay) => b.cluster === "possible");
     expect(clusters.map((b: MapBarangay) => b.psgc).sort()).toEqual(daragaOwn.slice(0, 2).map((b) => b.psgc).sort());
     expect(body.barangays.filter((b: MapBarangay) => b.bin !== "few")).toHaveLength(2);
     expect(body.pattern.testable).toBe(true);
@@ -199,6 +200,19 @@ describe("the cluster map", () => {
       expect(() => loadPurokLocations(barangays, tmp)).toThrow(/appears twice/);
     });
 
+    it("still shows the counts when the file of locations is faulty, and says no markers are shown", () => {
+      write([`${centre.psgc},Purok 1,north,east,x`]);
+      const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const panel = purokPanel(api.db, DARAGA, centre.psgc, "", tmp);
+        expect(panel.notes).toContainEqual({ kind: "locations_file" });
+        expect(panel.puroks.every((p) => p.location === null)).toBe(true);
+        expect(panel.total).not.toBeNull();
+      } finally {
+        quiet.mockRestore();
+      }
+    });
+
     it("sends a location to the panel, with its source, and lists a purok that has a location but no cases", () => {
       write([`${centre.psgc},Purok 9,${insidePoint()},the BHWs`]);
       const panel = purokPanel(api.db, DARAGA, centre.psgc, "", tmp);
@@ -287,6 +301,12 @@ describe("the cluster map", () => {
     } finally {
       fs.rmSync(file, { force: true });
     }
+  });
+
+  it("takes the smallest count shown from MAP_MIN_SHOWN, never below 3", () => {
+    expect(minShownFrom({})).toBe(3);
+    expect(minShownFrom({ MAP_MIN_SHOWN: "5" })).toBe(5);
+    for (const bad of ["2", "0", "-1", "3.5", "three"]) expect(() => minShownFrom({ MAP_MIN_SHOWN: bad })).toThrow(/3 or more/);
   });
 
   it("gives each town its own outlines, on one scale with its centroids", async () => {

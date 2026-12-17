@@ -40,6 +40,9 @@ export function loadPurokLocations(barangays: readonly Barangay[], file: string 
   const known = new Map(barangays.map((b) => [b.psgc, b]));
   const tolerance = new Map(loadTowns().map((t) => [t.psgc, t.neighbourToleranceM ?? 0]));
   const out = new Map<string, Map<string, PurokLocation>>();
+  // each town's outlines and projector once per file, not once per row
+  const towns = new Map<string, { shapes: Map<string, ReturnType<typeof townOutlines>["barangays"][number]>; project: ReturnType<typeof townProjector> }>();
+  const townOf = (psgc: string) => towns.get(psgc) ?? towns.set(psgc, { shapes: new Map(townOutlines(psgc).barangays.map((b) => [b.psgc, b])), project: townProjector(psgc) }).get(psgc)!;
   const problems: string[] = [];
   readTable(file, PUROK_LOCATION_COLUMNS).forEach((r, i) => {
     const where = `line ${i + 2}`;
@@ -56,8 +59,9 @@ export function loadPurokLocations(barangays: readonly Barangay[], file: string 
     if (decimals(r.lat) > MAX_DECIMALS || decimals(r.lon) > MAX_DECIMALS) return void problems.push(`${where}: ${barangay.name}, ${name}: use at most ${MAX_DECIMALS} decimals (about 11 m); a point is a purok's rough centre, never a household`);
     const byKey = out.get(r.psgc) ?? out.set(r.psgc, new Map()).get(r.psgc)!;
     if (byKey.has(purokKey(name))) return void problems.push(`${where}: ${barangay.name}, ${name} appears twice`);
-    const shape = townOutlines(barangay.townPsgc).barangays.find((b) => b.psgc === r.psgc);
-    const [x, y] = townProjector(barangay.townPsgc)(lat, lon);
+    const { shapes, project } = townOf(barangay.townPsgc);
+    const shape = shapes.get(r.psgc);
+    const [x, y] = project(lat, lon);
     if (!shape) return void problems.push(`${where}: ${barangay.name} has no outline`);
     const outsideM = Math.round(distanceOutside(shape.rings, x, y));
     const limit = Math.round(tolerance.get(barangay.townPsgc) ?? 0);

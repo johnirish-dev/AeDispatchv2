@@ -1,27 +1,101 @@
 /* The cluster map. Colours come from the shared tokens; sizes that must stay the same on screen when
-   the map is zoomed are set in map.js from the zoom, not here. Nothing moves or fades. */
+   the map is zoomed are set in map.js from the zoom, not here. The only motion is the details sliding in
+   (approved 2026-12-15), and it is off when the reader asks for less motion. */
 
 .mapview { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); gap: var(--s-4); align-items: start; }
 .mapview__side { display: grid; gap: var(--s-4); min-width: 0; }
 @media (max-width: 899px) { .mapview { grid-template-columns: minmax(0, 1fr); } }
 
-.mapbar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-3) var(--s-5); margin-bottom: var(--s-3); }
-.mapbar__week { display: grid; gap: var(--s-1); min-width: 200px; flex: 1 1 220px; }
-.mapbar__week input[type="range"] { width: 100%; min-height: 32px; accent-color: var(--brand-dark); }
-.mapbar__week output { color: var(--muted); font-size: var(--fs-sm); }
-.mapbar__view { display: flex; gap: var(--s-2); margin: 0; padding: 0; border: 0; }
-.mapbar__view legend { padding: 0; margin-bottom: var(--s-1); font-size: var(--fs-sm); font-weight: 600; }
-.mapbar__view .btn[aria-pressed="true"] { border-color: var(--brand-dark); background: var(--accent-tint); font-weight: 600; }
-.mapbar__zoom { display: flex; gap: var(--s-2); }
+.mapbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); margin-bottom: var(--s-4); }
+/* the same 16 under the title as above and below the bar */
+@media screen and (min-width: 1100px) { .main:has(.mapview) .page-head { padding-bottom: 0; } }
+/* a segmented control: one pill with the choices inside it, so it reads as "pick one" and not as separate actions */
+.seg { display: inline-flex; align-items: stretch; height: 34px; padding: 2px; border: 1.5px solid var(--brand-dark); border-radius: var(--r-pill); background: var(--surface); }
+.seg__btn { display: inline-grid; place-items: center; box-sizing: border-box; min-height: 0; height: 100%; padding: 0 var(--s-3); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--brand-dark); font: inherit; font-size: var(--fs-sm); font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer; }
+.seg { position: relative; }
+.seg__btn { position: relative; z-index: 1; }
+.seg__thumb { position: absolute; z-index: 0; top: 2px; bottom: 2px; left: 0; width: 0; border-radius: var(--r-pill); background: var(--brand-dark); pointer-events: none; }
+.seg__btn[aria-pressed="true"] { color: #fff; }
+.pin { transform-box: fill-box; transform-origin: 50% 100%; }
+.pin--grown { transform: scale(1.4); }
+.seg__btn:focus-visible { outline: 2px solid var(--brand-dark); outline-offset: 2px; }
+.seg__btn:disabled { opacity: 0.35; cursor: not-allowed; }
+@media (hover: hover) and (pointer: fine) { .seg__btn:hover:not(:disabled):not([aria-pressed="true"]) { background: var(--accent-tint); } }
+.mapbar__step { width: 28px; min-width: 28px; padding: 0; }
+.mapbar__step svg { width: 16px; height: 16px; }
+.mapbar__weektext { display: grid; place-items: center; min-width: 76px; padding: 0 var(--s-1); font-size: var(--fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; }
+.mapbar__weektext:focus-visible { outline: 2px solid var(--brand-dark); outline-offset: 2px; border-radius: var(--r-pill); }
+/* the two quiet tools at the right: neutral, so they do not compete with the choices */
+.mapbar__tool { min-height: 34px; padding: 0 var(--s-3); border: 1px solid var(--line-strong); border-radius: var(--r-pill); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.mapbar__tool:focus-visible { outline: 2px solid var(--brand-dark); outline-offset: 2px; }
+.mapbar__tool[aria-expanded="true"] { border-color: var(--brand-dark); background: var(--accent-tint); }
+@media (hover: hover) and (pointer: fine) { .mapbar__tool:hover { background: var(--accent-tint); } }
+.mapkeywrap { position: relative; display: flex; align-items: center; gap: var(--s-2); margin-left: auto; }
+.mapkeywrap .mapkeypop { top: calc(100% + 6px); bottom: auto; right: 0; left: auto; width: 320px; max-width: min(320px, 80vw); }
+.mapkeywrap .mapkeypop--about { width: 360px; max-width: min(360px, 80vw); }
 
-.map { position: relative; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); overflow: hidden; }
-.map__svg { display: block; width: 100%; height: clamp(320px, 66vh, 720px); cursor: grab; }
+/* The zoom and move buttons sit on the map, lower left: small, and one block so they cover as little of it as they can. */
+/* the legend sits in the map's top left corner, below the SYNTHETIC label where that is shown; its list opens downward */
+.maplegend { position: absolute; z-index: 3; left: 10px; top: 10px; }
+.maplegend--below { top: 40px; }
+.maplegend__btn { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 2px solid var(--brand-dark); border-radius: 50%; background: var(--surface); color: var(--brand-dark); cursor: pointer; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }
+.maplegend__btn svg { width: 22px; height: 22px; stroke-width: 2; }
+.maplegend__btn svg path:first-child { fill: currentColor; }
+.maplegend__btn:focus-visible { outline: 2px solid var(--brand-dark); outline-offset: 2px; }
+.maplegend__btn[aria-expanded="true"] { background: var(--accent-tint); }
+@media (hover: hover) and (pointer: fine) { .maplegend__btn:hover { background: var(--accent-tint); } }
+.maplegend .mapkeypop { top: calc(100% + 6px); bottom: auto; left: 0; max-width: min(300px, 80vw); }
+.mapctl { position: absolute; z-index: 2; left: 10px; bottom: 10px; }
+.mapctl__btn { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: #fff; color: #444; font: inherit; font-size: 18px; font-weight: 500; line-height: 1; cursor: pointer; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }
+.mapctl__btn svg { width: 18px; height: 18px; fill: currentColor; }
+.mapctl__btn:focus-visible { outline: 2px solid var(--brand-dark); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .mapctl__btn:hover { background: var(--tint); color: var(--ink); } }
+.mapctl__toggle[aria-expanded="true"] { display: none; }
+.mapctl__box { display: grid; grid-template: repeat(3, 28px) / repeat(4, 28px); gap: 6px; }
+.mapctl__box[hidden] { display: none; }
+.mapctl__up { grid-area: 1 / 2; }
+.mapctl__in { grid-area: 1 / 3; }
+.mapctl__left { grid-area: 2 / 1; }
+.mapctl__fit { grid-area: 2 / 2; }
+.mapctl__right { grid-area: 2 / 3; }
+.mapctl__mid { grid-area: 2 / 4; }
+.mapctl__down { grid-area: 3 / 2; }
+.mapctl__out { grid-area: 3 / 3; }
+.mapq { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--surface); color: var(--ink); font: inherit; font-size: 12px; font-weight: 600; line-height: 1; cursor: pointer; }
+.mapq:focus-visible { outline: 2px solid var(--brand-dark); outline-offset: 2px; }
+.mapq[aria-expanded="true"] { border-color: var(--brand-dark); background: var(--accent-tint); }
+.mapkeypop--about { width: 360px; }
+.mapkeypop--about .pattern { margin-top: 0; font-size: var(--fs-sm); }
+.mapkeypop { position: absolute; z-index: 5; left: 0; bottom: calc(100% + 6px); width: 300px; max-width: 100%; max-height: min(50vh, 420px); overflow-y: auto; padding: var(--s-3); border: 1px solid var(--line-strong); border-radius: var(--r-md); background: #fff; font-size: var(--fs-sm); }
+.mapkeypop[hidden] { display: none; }
+.mapkeypop .mapkey { margin-top: var(--s-2); }
+.mapkeypop .mapkey { gap: 0; }
+.mapkeypop .mapkey svg { width: 26px; height: 26px; }
+.mapkeypop .mapkey__title:first-child { margin-top: 0; }
+.mapkey__credit { margin-top: var(--s-3); color: var(--muted); font-size: var(--fs-xs); }
+
+/* The land is one flat colour; the town is a lighter shape on it. Roads and water are thin lines, for orientation only. */
+.mapview, .minimap { --land: #e9ece5; --town: #fbfbf8; --boundary: #aeb4aa; --road-case: #c4c9c0; --water: #9dbbd0; } /* also used by the key */
+.map { position: relative; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--land); overflow: hidden; container-type: inline-size; }
+.map__svg { display: block; background: transparent; width: 100%; height: clamp(320px, 66vh, 720px); cursor: grab; user-select: none; -webkit-user-select: none; }
 .map__svg--dragging { cursor: grabbing; }
 .map__label { fill: var(--ink); font-size: 13px; font-weight: 700; }
 .map__label-back { fill: #fff; stroke: var(--ink); stroke-width: 1.5; }
 .map__caveat { fill: var(--ink); font-size: 12px; font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 3; stroke-linejoin: round; }
 
-.map__area { fill: transparent; stroke: var(--line-strong); stroke-width: 1; cursor: pointer; }
+.map__area { fill: var(--town); fill-opacity: 0.8; stroke: var(--boundary); stroke-width: 1; stroke-dasharray: 4 3; cursor: pointer; }
+.base { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.base--river { stroke: var(--water); stroke-width: 2; }
+.base--canal { stroke: var(--water); stroke-width: 1.5; }
+.base--coast { stroke: #7fa3bc; stroke-width: 2.5; }
+.base__case--road_major { stroke: var(--road-case); stroke-width: 6; }
+.base__case--road_secondary { stroke: var(--road-case); stroke-width: 4.5; }
+.base--road_major { stroke: #fff; stroke-width: 4; }
+.base--road_secondary { stroke: #fff; stroke-width: 2.5; }
+.map__place { fill: #3c4a42; font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 3; stroke-linejoin: round; pointer-events: none; }
+.map__scale { fill: var(--ink); }
+.map__scale-text { fill: var(--ink); font-size: 12px; font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 3; stroke-linejoin: round; }
+.map__credit { fill: var(--ink); font-size: 12px; paint-order: stroke; stroke: #fff; stroke-width: 3; stroke-linejoin: round; }
 .map__area--selected { fill: var(--accent-tint); stroke: var(--brand-dark); stroke-width: 2.5; }
 .dot { stroke: #fff; stroke-width: 1.5; cursor: pointer; }
 /* Risk levels: four hues that also differ in lightness (light to dark), outlined in ink, so the order
@@ -60,7 +134,7 @@
 .mapitems--scroll { max-height: 420px; overflow-y: auto; }
 .mapitem { display: grid; gap: var(--s-1); width: 100%; min-height: 44px; padding: var(--s-3); border: 0; border-top: 1px solid var(--line); background: transparent; text-align: left; cursor: pointer; }
 .mapitems li:first-child .mapitem { border-top: 0; }
-.mapitem[aria-pressed="true"] { background: var(--accent-tint); box-shadow: inset 3px 0 0 var(--brand-dark); }
+.mapitem[aria-current="true"] { background: var(--accent-tint); box-shadow: inset 3px 0 0 var(--brand-dark); }
 .mapitem__name { font-weight: 600; }
 .mapitem__sub { color: var(--muted); font-size: var(--fs-xs); }
 @media (hover: hover) and (pointer: fine) { .mapitem:hover { background: var(--tint); } }
@@ -71,5 +145,95 @@
 .panel .table-wrap { margin-top: var(--s-3); }
 .panel__line { margin-top: var(--s-2); }
 .panel__note { margin-top: var(--s-3); color: var(--muted); font-size: var(--fs-xs); }
-.map__svg * { vector-effect: non-scaling-stroke; }
-#map-panel:empty { display: none; }
+.map__svg *, .minimap__svg * { vector-effect: non-scaling-stroke; }
+
+/* The callout: a small card pointing at a bubble, placed by map.js (left, top, --pointer). */
+.callout { position: absolute; z-index: 4; width: 230px; max-width: calc(100% - 16px); padding: var(--s-3); border: 1px solid var(--line-strong); border-radius: var(--r-md); background: #fff; box-shadow: var(--shadow); display: grid; gap: var(--s-2); }
+.callout[hidden] { display: none; }
+.callout { cursor: pointer; }
+.callout::before, .callout::after { content: ""; position: absolute; left: calc(var(--pointer, 50%) - 8px); border: 8px solid transparent; }
+.callout::before { top: 100%; border-top-color: var(--line-strong); }
+.callout::after { top: calc(100% - 1px); border-top-color: #fff; }
+.callout--below::before { top: auto; bottom: 100%; border-top-color: transparent; border-bottom-color: var(--line-strong); }
+.callout--below::after { top: auto; bottom: calc(100% - 1px); border-top-color: transparent; border-bottom-color: #fff; }
+.callout__head { display: flex; align-items: center; gap: var(--s-2); }
+.callout__name { font-size: var(--fs-md); }
+.callout__icon { flex: none; width: 28px; height: 26px; overflow: visible; }
+.callout__icon .dot { cursor: default; }
+.callout__note { color: var(--muted); font-size: var(--fs-xs); }
+.dot:focus-visible { outline-offset: 3px; }
+
+/* The details: a panel over the right side of the map, or a sheet over the bottom when the map is narrow
+   (SHEET_WIDTH and SHEET_SHARE in map.js are the same numbers). It only slides in when motion is allowed. */
+.map__panel { position: absolute; z-index: 3; top: 0; right: 0; bottom: 0; width: clamp(300px, 42%, 380px); overflow-y: auto; padding: var(--s-4); border-left: 1px solid var(--line-strong); background: #fff; }
+.map__panel:empty { display: none; }
+.map__panel .card { padding: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+@container (max-width: 700px) {
+  .map__panel { top: auto; left: 0; width: auto; max-height: 60%; border-left: 0; border-top: 1px solid var(--line-strong); border-radius: var(--r-md) var(--r-md) 0 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .map__panel { animation: panel-in 220ms ease-out; }
+  @container (max-width: 700px) { .map__panel { animation-name: panel-up; } }
+}
+@keyframes panel-in { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes panel-up { from { transform: translateY(100%); } to { transform: none; } }
+.map__panel .table th[scope="row"] { white-space: nowrap; }
+.pin__hole { fill: #fff; stroke: none; pointer-events: none; }
+
+/* The dashboard's small map: the whole of it is one link; nothing on it can be pressed on its own. */
+.minimap__body { display: grid; gap: var(--s-3); margin-top: var(--s-3); }
+.minimap__link { display: block; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--land); overflow: hidden; }
+.minimap__svg { display: block; width: 100%; height: auto; max-height: 52vh; pointer-events: none; }
+.minimap .dot { stroke-width: 1; cursor: inherit; }
+.minimap .ring--confirmed { stroke-width: 1.6; }
+.minimap .ring--possible { stroke-width: 1.4; stroke-dasharray: 3 2; }
+.minikey { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
+.minikey li { display: flex; align-items: center; gap: var(--s-1); }
+.minikey__pin { flex: none; width: 18px; height: 19px; overflow: visible; }
+.minikey__pin * { vector-effect: non-scaling-stroke; }
+.minimap .dot { stroke-width: 1; }
+.minimap .base--river { stroke-width: 1.2; }
+.minimap .base--canal { stroke-width: 1; }
+.minimap .base--coast { stroke-width: 1.6; }
+.minimap .base__case--road_major { stroke-width: 3.2; }
+.minimap .base__case--road_secondary { stroke-width: 2.4; }
+.minimap .base--road_major { stroke-width: 1.8; }
+.minimap .base--road_secondary { stroke-width: 1.2; }
+
+/* tighter spacing in the map's two cards, and a round search box in the list */
+.mapview > .card, .mapview__side .card { padding-block: var(--s-4); }
+.mapview__side .card__head { margin-bottom: var(--s-2); }
+.mapview__side .toolbar { margin-bottom: var(--s-2); }
+.mapview__side .search { max-width: none; flex-basis: 100%; }
+.mapview__side .search .input { border-radius: var(--r-pill); padding-left: var(--s-5); }
+
+/* Motion on the map page: short, ease-out, on transform and opacity (the filled half of the view toggle also changes width). Off when the reader asks for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .mapview { --move: cubic-bezier(0.77, 0, 0.175, 1); }
+  /* a pin under the mouse grows about its foot */
+  .pin { transition: transform 120ms var(--ease-out); }
+  /* popups fade and rise from the side they belong to; they leave a little faster than they arrive */
+  .callout, .mapkeypop, .mapctl__box { transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out), display 140ms allow-discrete; }
+  .callout { transform-origin: 50% 100%; }
+  .callout--below { transform-origin: 50% 0; }
+  .mapkeywrap .mapkeypop { transform-origin: 100% 0; }
+  .maplegend .mapkeypop { transform-origin: 0 0; }
+  .mapctl__box { transform-origin: 0 100%; }
+  .callout[hidden], .mapkeypop[hidden], .mapctl__box[hidden] { opacity: 0; transform: translateY(4px) scale(0.97); }
+  .callout--below[hidden] { transform: translateY(-4px) scale(0.97); }
+  @starting-style {
+    .callout:not([hidden]), .mapkeypop:not([hidden]), .mapctl__box:not([hidden]) { opacity: 0; transform: translateY(4px) scale(0.97); }
+    .callout--below:not([hidden]) { transform: translateY(-4px) scale(0.97); }
+  }
+  /* the filled half of the view toggle slides to the pressed button */
+  .seg--ready .seg__thumb { transition: transform 220ms var(--move), width 220ms var(--move); }
+  .seg__btn { transition: color 160ms var(--ease-out), background-color 150ms var(--ease-out), transform 160ms var(--ease-out); }
+  /* the new week slides in from the side of the button that was pressed */
+  .mapbar__weektext--earlier { animation: week-from-left 180ms var(--ease-out); }
+  .mapbar__weektext--later { animation: week-from-right 180ms var(--ease-out); }
+  /* every small button answers a press */
+  .mapbar__tool, .maplegend__btn, .mapq, .mapctl__btn { transition: transform 160ms var(--ease-out), background-color 150ms var(--ease-out); }
+  .seg__btn:active:not(:disabled), .mapbar__tool:active, .maplegend__btn:active, .mapq:active, .mapctl__btn:active { transform: scale(0.95); }
+}
+@keyframes week-from-left { from { opacity: 0; transform: translateX(-8px); } }
+@keyframes week-from-right { from { opacity: 0; transform: translateX(8px); } }

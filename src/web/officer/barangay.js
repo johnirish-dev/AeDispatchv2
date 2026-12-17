@@ -3,9 +3,11 @@
 // Everything shown comes from the server; this page only draws it and sends the officer's choices.
 
 import { ApiError, get, post } from "../shared/api.js";
+import { shownLabel } from "../shared/display.js";
 import { clear, h, showResult, showState } from "../shared/dom.js";
 import { icon } from "../shared/icons.js";
 import { mountShell } from "../shared/shell.js";
+import { detailSkeleton } from "../shared/skeleton.js";
 import { strings } from "../shared/strings.js";
 import { chatText, composeNotice } from "./notice.js";
 import { clusterBadge, clusterNote, isCluster, levelBadge, statusNote, weekText } from "./parts.js";
@@ -123,7 +125,7 @@ function noticeCard(data) {
   });
 
   function draw() {
-    const compose = () => composeNotice(language, data.notice, data.barangay.name, town);
+    const compose = () => composeNotice(language, { ...data.notice, dataLabel: shownLabel(data.notice.dataLabel) }, data.barangay.name, town);
     const notice = compose();
     const text = chatText(notice);
     const approved = strings.notice.approved[language];
@@ -286,7 +288,7 @@ async function load() {
   }
 }
 
-body.append(h("p", { class: "muted", role: "status" }, shared.loading));
+body.append(detailSkeleton());
 document.getElementById("main").append(head, banners, body);
 town = (await mountShell({ active: "decisions" })).town.name;
 load();

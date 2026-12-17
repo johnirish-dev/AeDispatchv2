@@ -13,3 +13,11 @@ It was made by `model/synthetic.py` with a fixed seed:
 The counts come from a population-based baseline, a yearly seasonal curve, a random strength for each year, and a few outbreaks a year that spread to nearby barangays. All of these settings are invented (see `SETTINGS` in `model/synthetic.py`); none is estimated from data.
 
 Because the outbreaks are made to spread between neighbouring barangays, features based on neighbours will look useful on this data by construction. Results on synthetic data show that the code works, not that the method works.
+
+## The demo outbreak
+
+`SYNTHETIC_DEMO_outbreak_2019-W01_to_2026-W47.csv` is the same made-up history plus one made-up outbreak in each town, starting in the most populous barangay at 2026-W38 and reaching its neighbours one shared border per week, so the cluster map shows it spreading when the week is moved. Its puroks are numbered 1, 2, 3 and are not any town's real puroks. It ends at 2026-W47 so that every week up to the decision week 2026-W48 can be scored from the stored weather. Made by `model/synthetic_demo.py`:
+
+```
+.venv\Scripts\python -m model.synthetic_demo
+```

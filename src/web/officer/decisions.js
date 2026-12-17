@@ -5,6 +5,7 @@
 import { ApiError, get, post } from "../shared/api.js";
 import { clear, h, showResult, showState } from "../shared/dom.js";
 import { mountShell } from "../shared/shell.js";
+import { listSkeleton } from "../shared/skeleton.js";
 import { strings } from "../shared/strings.js";
 import { clusterBadge, clusterNote, levelBadge, nameLink, problemNote, statusNote, weekLine } from "./parts.js";
 import { statusSelect } from "./status.js";
@@ -139,7 +140,7 @@ async function load() {
   }
 }
 
-body.append(h("p", { class: "muted", role: "status" }, shared.loading));
+body.append(listSkeleton());
 document.getElementById("main").append(head, banners, body);
 mountShell({ active: "decisions" });
 load();

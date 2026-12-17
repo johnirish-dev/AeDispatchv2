@@ -49,7 +49,8 @@ export function officerRoutes(db: Db): Router {
   // the dashboard and the priority queue; reads only, and only the officer's own town
   router.get("/overview", (req, res) => {
     const psgc = req.officer!.townPsgc;
-    res.json({ town: { psgc, name: loadTowns().find((t) => t.psgc === psgc)?.name }, ...townOverview(db, psgc) });
+    // asOf is the server's clock, which the dashboard shows and counts on from
+    res.json({ town: { psgc, name: loadTowns().find((t) => t.psgc === psgc)?.name }, asOf: new Date().toISOString(), ...townOverview(db, psgc) });
   });
 
   // the cluster map: stored scores only, and no case counts in either answer

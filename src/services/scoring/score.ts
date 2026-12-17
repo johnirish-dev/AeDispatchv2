@@ -29,7 +29,7 @@ export type ScoreResult =
   | {
       status: "waiting_for_weather"; week: string; casesTo: string; weatherTo: string; needs: string;
       /** Confirmed first, then possible; within each, most cases first (there is no score to order them by). */
-      clusters: { psgc: string; confirmed: boolean; count: number; total: number; byTotal: boolean; byCount: boolean }[];
+      clusters: { psgc: string; confirmed: boolean; count: number; total: number; byCount: boolean }[];
     };
 
 interface CaseData {
@@ -83,13 +83,13 @@ export function evaluate(c: Context, origin: number) {
   return c.input.barangays
     .filter((b) => b.townPsgc === c.town)
     .map((b) => {
-      const { count, total, confirmed: cluster, possible, byTotal, byCount } = clusterStatus(
+      const { count, total, confirmed: cluster, possible, byCount } = clusterStatus(
         c.data.cases.get(b.psgc) ?? new Map(), c.data.puroks.get(b.psgc), origin, c.delay, c.purokCounts.get(b.psgc));
       const row = features.rows.get(b.psgc);
       const p = row ? probability(c.model.model, row.features) : null;
       const level = p === null ? null : levelOf(c.model.model, p);
       return {
-        psgc: b.psgc, probability: p, level, cluster, count, possibleTotal: possible ? total : null, byTotal, byCount, total, row, reason: features.missing.get(b.psgc) ?? "",
+        psgc: b.psgc, probability: p, level, cluster, count, possibleTotal: possible ? total : null, byTotal: false, byCount, total, row, reason: features.missing.get(b.psgc) ?? "",
         onList: cluster || possible || (level !== null && level >= tier1Level(c.model.model)), // BHWs act first
       };
     });
@@ -153,7 +153,7 @@ export function scoreTown(db: Db, townPsgc: string, options: ScoreOptions = {}):
       weatherTo: complete.length ? calendar.weeks[Math.max(...complete)].label : "none",
       needs: calendar.weeks[origin - WEATHER_DELAY].label,
       clusters: byPriority(found, clusterOrder)
-        .map((r) => ({ psgc: r.psgc, confirmed: r.cluster, count: r.count, total: r.total, byTotal: r.byTotal, byCount: r.byCount })),
+        .map((r) => ({ psgc: r.psgc, confirmed: r.cluster, count: r.count, total: r.total, byCount: r.byCount })),
     };
   }
 
@@ -206,6 +206,8 @@ export interface QueueRow {
   clusterByCount: boolean;
   /** The barangay's cases in the two latest known weeks; null in runs stored before this was kept. */
   total: number | null;
+  /** Its number of puroks is registered; without it a cluster can only be possible, never confirmed by count. Read from the registry when asked. */
+  purokCountSet: boolean;
 }
 
 export interface Queue {
@@ -227,7 +229,7 @@ export interface Queue {
 }
 
 /** The latest run of `week`, else of the latest scored week; nothing if the town was never scored. */
-export function queueFor(db: Db, townPsgc: string, week = ""): Queue | undefined {
+export function queueFor(db: Db, townPsgc: string, week = "", purokCounts: Map<string, number> = loadPurokCounts()): Queue | undefined {
   const run = db.prepare("SELECT * FROM score_run WHERE town_psgc = ? ORDER BY decision_week = ? DESC, decision_week DESC, id DESC LIMIT 1").get(townPsgc, week) as
     | { id: number; decision_week: string; last_case_week: string; last_weather_week: string }
     | undefined;
@@ -244,7 +246,7 @@ export function queueFor(db: Db, townPsgc: string, week = ""): Queue | undefined
   const ordered = byPriority(rows, (r) => r.probability ?? (listed(r) ? 2 : -1));
   const clusters = byPriority(rows.filter(listed), (r) => clusterOrder({ cluster: r.cluster === 1, probability: r.probability, total: r.window_total }));
   const row = (r: Stored): QueueRow => ({
-    psgc: r.psgc, name: r.name, probability: r.probability, level: r.level, cluster: r.cluster === 1, newThisWeek: r.new_this_week === 1, reason: r.reason, possibleTotal: r.possible_total, clusterByTotal: r.by_total === 1, clusterByCount: r.by_count === 1, total: r.window_total,
+    psgc: r.psgc, name: r.name, probability: r.probability, level: r.level, cluster: r.cluster === 1, newThisWeek: r.new_this_week === 1, reason: r.reason, possibleTotal: r.possible_total, clusterByTotal: r.by_total === 1, clusterByCount: r.by_count === 1, total: r.window_total, purokCountSet: purokCounts.has(r.psgc),
   });
   return {
     runId: run.id, week: run.decision_week, casesTo: run.last_case_week, weatherTo: run.last_weather_week,

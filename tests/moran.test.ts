@@ -7,21 +7,25 @@ import { loadNeighbours } from "../src/registry/adjacency";
 // the fixture's largest case draws 9,999 permutations for every barangay
 vi.setConfig({ testTimeout: 30_000 });
 
-const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "shared", "moran.json"), "utf8"));
+// one file per town: Daraga (54 barangays) and the City of Legazpi (70, up to 12 neighbours)
+const files = ["moran.json", "moran_legazpi.json"];
+const fixtures = files.map((f) => JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "shared", f), "utf8")));
+const fixture = fixtures[0];
 
-/** Daraga's neighbours by position, without the pairs that cross into another town. */
-const near: number[][] = (() => {
-  const position = new Map<string, number>(fixture.codes.map((c: string, i: number) => [c, i]));
+/** A town's neighbours by position, without the pairs that cross into another town. */
+const nearOf = (fx: { codes: string[] }): number[][] => {
+  const position = new Map<string, number>(fx.codes.map((c, i) => [c, i]));
   const all = loadNeighbours();
-  return fixture.codes.map((c: string) => (all.get(c) ?? []).flatMap((n) => position.get(n) ?? []).sort((a, b) => a - b));
-})();
+  return fx.codes.map((c) => (all.get(c) ?? []).flatMap((n) => position.get(n) ?? []).sort((a, b) => a - b));
+};
 
 const close = (got: number, want: number) => expect(Math.abs(got - want)).toBeLessThan(1e-9);
 
 describe("Moran's I, as model/moran.py computes it", () => {
-  for (const c of fixture.cases) {
-    it(c.title, () => {
-      const options = { permutations: c.permutations, seed: fixture.seed };
+  for (const fx of fixtures) for (const c of fx.cases) {
+    it(`${fx.town}: ${c.title}`, () => {
+      const near = nearOf(fx);
+      const options = { permutations: c.permutations, seed: fx.seed };
       const g = globalMoran(c.x, near, options);
       for (const key of ["i", "expected", "permutationMean", "p"] as const) close(g[key], c.global[key]);
       const local = localMoran(c.x, near, options);

@@ -63,7 +63,7 @@ export function townOverview(db: Db, townPsgc: string, options: ScoreOptions = {
   if (!has) return { problem: "no_cases", ...empty };
 
   const { context, calendar, input, weather, origin, week, casesTo } = prepare(db, townPsgc, { ...options, stored });
-  const queue = queueFor(db, townPsgc, week);
+  const queue = queueFor(db, townPsgc, week, context.purokCounts);
   const current = queue?.week === week ? new Map([...queue.ranked, ...queue.notScored].map((r) => [r.psgc, r])) : undefined;
   const names = new Map(input.barangays.map((b) => [b.psgc, b.name]));
   const found = evaluate(context, origin).filter((r) => r.cluster || r.possibleTotal !== null);
@@ -76,7 +76,7 @@ export function townOverview(db: Db, townPsgc: string, options: ScoreOptions = {
       psgc: r.psgc, name: names.get(r.psgc)!, probability, level: scored?.level ?? null, cluster: r.cluster,
       newThisWeek: scored ? scored.newThisWeek : !before.has(r.psgc),
       reason: probability === null ? scored?.reason || r.reason || NOT_SCORED_YET : "",
-      possibleTotal: r.possibleTotal, clusterByTotal: r.byTotal, clusterByCount: r.byCount, total: r.total,
+      possibleTotal: r.possibleTotal, clusterByTotal: false, clusterByCount: r.byCount, total: r.total, purokCountSet: context.purokCounts.has(r.psgc),
     };
   });
 

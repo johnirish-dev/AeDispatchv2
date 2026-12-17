@@ -13,7 +13,6 @@ describe("the cluster rule", () => {
   it("counts only recorded purok cases for a barangay that has reported puroks", () => {
     expect(weeks.map((w) => w.count)).toEqual([1, 1, 0, 0, 3, 3, 1, 1]);
     expect(weeks.map((w) => w.confirmed)).toEqual([false, false, false, false, true, true, false, false]);
-    expect(weeks.some((w) => w.byTotal)).toBe(false);
   });
 
   it("calls it possible where the cases without a purok could make up the difference", () => {
@@ -22,13 +21,19 @@ describe("the cluster rule", () => {
     expect(weeks[1].total).toBe(4);
   });
 
-  it("uses the barangay total, and says so, only where no purok was ever reported", () => {
-    expect(clusterStatus(total, undefined, 1, 0)).toEqual({ count: 4, total: 4, confirmed: true, possible: false, byTotal: true, byCount: false });
-    expect(clusterStatus(total, undefined, 3, 2)).toMatchObject({ count: 4, byTotal: true }); // the latest known week is 1
+  it("never confirms on the barangay total: with no purok in the file the cases are only a possible cluster", () => {
+    expect(clusterStatus(total, undefined, 1, 0)).toEqual({ count: 0, total: 4, confirmed: false, possible: true, byCount: false });
+    expect(clusterStatus(total, undefined, 3, 2)).toMatchObject({ confirmed: false, possible: true }); // the latest known week is 1
     // a first purok report in week 6 says nothing about the weeks before it
     const later = new Map([["1", new Map([[6, 1]])]]);
-    expect(clusterStatus(total, later, 4, 0)).toMatchObject({ confirmed: true, byTotal: true });
-    expect(clusterStatus(total, later, 8, 0)).toMatchObject({ confirmed: false, byTotal: false });
+    expect(clusterStatus(total, later, 4, 0)).toMatchObject({ confirmed: false, possible: true });
+    expect(clusterStatus(total, later, 8, 0)).toMatchObject({ confirmed: false, possible: false });
+  });
+
+  it("confirms with no purok in the file only by counting against the registered number of puroks", () => {
+    // 4 cases in two weeks: they cannot fit 1 purok (2 at most), and fit 2 puroks (2 each)
+    expect(clusterStatus(total, undefined, 1, 0, 1)).toEqual({ count: 4, total: 4, confirmed: true, possible: false, byCount: true });
+    expect(clusterStatus(total, undefined, 1, 0, 2)).toEqual({ count: 0, total: 4, confirmed: false, possible: true, byCount: false });
   });
 });
 
@@ -40,20 +45,20 @@ describe("confirming by count", () => {
     const puroks = new Map(Array.from({ length: named }, (_, i) => [String(i), new Map([[0, 0]])]));
     if (recordedTwo) puroks.get("0")!.set(3, 2);
     const s = clusterStatus(cases, puroks, 4, 0, registered);
-    return [s.count, s.confirmed, s.possible, s.byCount, s.byTotal];
+    return [s.count, s.confirmed, s.possible, s.byCount];
   }
 
   it("confirms only where the cases cannot fit the puroks at 2 each", () => {
-    expect(at(3, 4, 3)).toEqual([7, true, false, true, false]); // 7 cases, 3 puroks: one has 3 or more
-    expect(at(3, 3, 3)).toEqual([0, false, true, false, false]); // 6 fit
-    expect(at(5, 0, 3, 1, true)).toEqual([7, true, false, true, false]); // 2 recorded, 5 more
-    expect(at(4, 0, 3, 1, true)).toEqual([2, false, true, false, false]);
-    expect(at(3, 0, 1)).toEqual([3, true, false, true, false]);
+    expect(at(3, 4, 3)).toEqual([7, true, false, true]); // 7 cases, 3 puroks: one has 3 or more
+    expect(at(3, 3, 3)).toEqual([0, false, true, false]); // 6 fit
+    expect(at(5, 0, 3, 1, true)).toEqual([7, true, false, true]); // 2 recorded, 5 more
+    expect(at(4, 0, 3, 1, true)).toEqual([2, false, true, false]);
+    expect(at(3, 0, 1)).toEqual([3, true, false, true]);
   });
 
   it("leaves it possible where the number of puroks is unknown or plainly wrong", () => {
-    expect(at(3, 4, undefined)).toEqual([0, false, true, false, false]);
-    expect(at(3, 4, 3, 4)).toEqual([0, false, true, false, false]); // four names used, three registered
+    expect(at(3, 4, undefined)).toEqual([0, false, true, false]);
+    expect(at(3, 4, 3, 4)).toEqual([0, false, true, false]); // four names used, three registered
   });
 });
 

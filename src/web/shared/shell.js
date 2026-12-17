@@ -4,6 +4,7 @@
 // session: on a 401 api.js sends the person to the login page.
 
 import { get, post } from "./api.js";
+import { shownLabel } from "./display.js";
 import { h } from "./dom.js";
 import { icon, sidebarIcon } from "./icons.js";
 import { strings } from "./strings.js";
@@ -125,6 +126,6 @@ export async function mountShell({ active }) {
   name.textContent = me.user.displayName;
   office.textContent = t.office(me.town.name);
   // on every officer page, so no screenshot of made-up numbers passes for real ones
-  if (me.dataLabel === "SYNTHETIC") document.querySelector(".content").prepend(h("p", { class: "data-label" }, t.synthetic));
+  if (shownLabel(me.dataLabel) === "SYNTHETIC") document.querySelector(".content").prepend(h("p", { class: "data-label" }, t.synthetic));
   return me;
 }

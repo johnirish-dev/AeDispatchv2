@@ -72,7 +72,6 @@ describe("the same results as the Python reference", () => {
         const cluster = status.confirmed;
         expect(cluster, want.psgc).toBe(want.cluster);
         expect(status.possible ? status.total : null, want.psgc).toBe(want.possible_total);
-        expect(status.byTotal, want.psgc).toBe(want.by_total);
         expect(status.byCount, want.psgc).toBe(want.by_count);
         expect(cluster || status.possible || levelOf(model, p)! >= tier1Level(model)).toBe(want.on_list);
       }
@@ -124,16 +123,18 @@ describe("scoring a town", () => {
     expect(queue.ranked.map((r) => r.probability)).toEqual([...queue.ranked.map((r) => r.probability!)].sort((a, b) => b - a));
     // confirmed and possible clusters in one list, by priority, each marked; nothing is capped
     expect(queue.clusters.map((r) => r.psgc).sort()).toEqual(["0500503001", "0500503003", "0500503004", "0500503005"]);
-    expect(queue.clusters[0].psgc).toBe("0500503003"); // the confirmed one first, whatever the others score
+    expect(queue.clusters[0].psgc).toBe("0500503005"); // the confirmed one first, whatever the others score
     for (const confirmed of [true, false]) { // by probability within each group
       const mine = queue.clusters.filter((r) => r.cluster === confirmed).map((r) => r.probability!);
       expect(mine).toEqual([...mine].sort((a, b) => b - a));
     }
     expect(queue.clusters.map((r) => r.psgc).every((p) => queue.tier1.some((r) => r.psgc === p))).toBe(true); // possible ones too
-    expect(queue.clusters.filter((r) => r.cluster).map((r) => r.psgc)).toEqual(["0500503003", "0500503005"]); // 005 writes one purok as "1A" and " 1a "
-    expect(queue.clusters.find((r) => r.cluster)!.clusterByTotal).toBe(true); // it never reported puroks
-    // puroks one week and only a total the next, or puroks long before: no confirmed cluster, so no team visit
-    expect(queue.clusters.filter((r) => !r.cluster).map((r) => [r.psgc, r.possibleTotal]).sort()).toEqual([["0500503001", 4], ["0500503004", 4]]);
+    expect(queue.clusters.filter((r) => r.cluster).map((r) => r.psgc)).toEqual(["0500503005"]); // 005 writes one purok as "1A" and " 1a "
+    expect(queue.clusters.some((r) => r.clusterByTotal)).toBe(false); // the barangay total never confirms a cluster
+    expect(queue.clusters.every((r) => r.purokCountSet === false)).toBe(true); // AT_NOW registers no purok count: the screens say "number of puroks not set"
+    expect(queueFor(db, DARAGA, "", new Map([["0500503003", 4]]))!.clusters.map((r) => [r.psgc, r.purokCountSet]).sort()[1]).toEqual(["0500503003", true]);
+    // puroks one week and only a total the next, puroks long before, or no purok at all (003, 12 cases): possible, so no team visit
+    expect(queue.clusters.filter((r) => !r.cluster).map((r) => [r.psgc, r.possibleTotal]).sort()).toEqual([["0500503001", 4], ["0500503003", 12], ["0500503004", 4]]);
     expect(queue.tier1.length).toBeGreaterThanOrEqual(queue.clusters.filter((r) => r.cluster).length);
     expect(queue).not.toHaveProperty("teamVisitsPerWeekMax");
     expect(count(db, "score_run_import")).toBe(1);
@@ -145,10 +146,12 @@ describe("scoring a town", () => {
     const { db, officer } = setup();
     importCases(db, officer, { name: "a.csv", text: csv(DARAGA) }, "SYNTHETIC");
     scoreTown(db, DARAGA, AT_NOW);
-    const purokCounts = new Map([["0500503004", 1]]); // 4 cases cannot fit 1 purok
+    const purokCounts = new Map([["0500503004", 1], ["0500503003", 4]]); // 4 cases cannot fit 1 purok; 12 cannot fit 4 at 2 each
     expect(scoreTown(db, DARAGA, { ...AT_NOW, purokCounts }).status).toBe("scored");
     const row = queueFor(db, DARAGA)!.clusters.find((r) => r.psgc === "0500503004")!;
     expect(row).toMatchObject({ cluster: true, clusterByCount: true, clusterByTotal: false, possibleTotal: null, total: 4 });
+    // 003 has no purok in its file at all: counting against its 4 puroks still confirms it
+    expect(queueFor(db, DARAGA)!.clusters.find((r) => r.psgc === "0500503003")).toMatchObject({ cluster: true, clusterByCount: true, possibleTotal: null, total: 12 });
     expect(scoreTown(db, DARAGA, { ...AT_NOW, purokCounts }).status).toBe("unchanged");
   });
 
@@ -184,10 +187,10 @@ describe("scoring a town", () => {
     const result = scoreTown(db, DARAGA, { ...AT_NOW, stored: short });
     expect(result).toMatchObject({ status: "waiting_for_weather", week: "2026-W22", needs: "2026-W21", weatherTo: "2026-W20" });
     const listed = result.status === "waiting_for_weather" ? result.clusters : [];
-    expect(listed.map((c) => [c.psgc, c.confirmed]).sort()).toEqual([["0500503001", false], ["0500503003", true], ["0500503004", false], ["0500503005", true]]);
-    expect(listed[0].psgc).toBe("0500503003"); // confirmed first, though the possible ones have more cases
-    expect(listed.map((c) => c.confirmed)).toEqual([true, true, false, false]);
-    expect(listed.slice(2).map((c) => c.total)).toEqual([4, 4]);
+    expect(listed.map((c) => [c.psgc, c.confirmed]).sort()).toEqual([["0500503001", false], ["0500503003", false], ["0500503004", false], ["0500503005", true]]);
+    expect(listed[0].psgc).toBe("0500503005"); // confirmed first, though a possible one has more cases
+    expect(listed.map((c) => c.confirmed)).toEqual([true, false, false, false]);
+    expect(listed.slice(1).map((c) => c.total)).toEqual([12, 4, 4]);
     expect(count(db, "score_run")).toBe(0);
   });
 
@@ -200,7 +203,7 @@ describe("scoring a town", () => {
     // never scored, and the week cannot be: every cluster is unscored and says why
     const waiting = townOverview(db, DARAGA, { ...AT_NOW, stored: short });
     expect(waiting).toMatchObject({ problem: null, week: { label: "2026-W22" }, needsWeather: { label: "2026-W21" }, scores: null });
-    expect(waiting.clusters.map((c) => c.cluster)).toEqual([true, true, false, false]);
+    expect(waiting.clusters.map((c) => c.cluster)).toEqual([true, false, false, false]);
     expect(waiting.clusters.every((c) => c.probability === null && /weather/.test(c.reason))).toBe(true);
     expect(waiting.weather).toMatchObject({ to: "2026-05-17", from: "2026-05-11" });
     expect(count(db, "score_run")).toBe(0);

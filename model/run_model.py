@@ -35,7 +35,7 @@ from model.weather import StoredMunicipalWeather, weekly_weather
 
 
 def synthetic_case_file() -> Path:
-    files = sorted(paths.SYNTHETIC_DIR.glob("SYNTHETIC_*.csv"))
+    files = sorted(paths.SYNTHETIC_DIR.glob("SYNTHETIC_weekly_cases_*.csv"))
     if len(files) != 1:
         raise FileNotFoundError(f"expected one SYNTHETIC file in {paths.SYNTHETIC_DIR}, found {len(files)}")
     return files[0]

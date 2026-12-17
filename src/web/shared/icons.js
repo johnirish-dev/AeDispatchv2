@@ -38,6 +38,7 @@ const PATHS = {
   sortName: ["M4 18l3.5-10L11 18", "M5.3 14.5h4.4", "M14 8h5l-5 8h5"],
   sort: ["M8 20V4", "M5 7l3-3 3 3", "M16 4v16", "M13 17l3 3 3-3"],
   signout: ["M10 5H5v14h5", "M15 8l4 4-4 4", "M19 12H9"],
+  layers: ["M12 3l9 4.8-9 4.8-9-4.8z", "M3 12.2l9 4.8 9-4.8", "M3 16.4l9 4.8 9-4.8"], // stacked map layers
   external: ["M14 5h5v5", "M19 5l-8 8", "M18 14v5H5V6h5"],
 };
 

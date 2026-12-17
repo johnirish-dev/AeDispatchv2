@@ -53,12 +53,12 @@ describe("decisions on the current list", () => {
   it("confirms several at once without weather, and a still recommended one keeps that decision", () => {
     const { db, officer } = setup();
     // two clusters in the weeks W18 and W19; the decision week is W21
-    add(db, officer, 19, [[19, ALCALA, "", 4], [19, ANISLAG, "Purok 1", 3]]);
+    add(db, officer, 19, [[19, ALCALA, "Purok 2", 4], [19, ANISLAG, "Purok 1", 3]]);
     expect(items(db, 21).map((r) => [r.psgc, r.basis, r.needsDecision])).toEqual([[ALCALA, "confirmed", true], [ANISLAG, "confirmed", true]]);
     decide(db, officer, { week: label(21), psgcs: [ALCALA, ANISLAG], decision: "confirmed", reason: "" }, at(21));
     expect(items(db, 21).every((r) => r.decision?.decision === "confirmed" && !r.needsDecision)).toBe(true);
     // the next week, the same clusters are still there from the week before
-    add(db, officer, 20, [[19, ALCALA, "", 4], [19, ANISLAG, "Purok 1", 3]]);
+    add(db, officer, 20, [[19, ALCALA, "Purok 2", 4], [19, ANISLAG, "Purok 1", 3]]);
     expect(one(db, 22, ALCALA)).toMatchObject({ since: label(21), needsDecision: false, newThisWeek: false });
     expect(count(db, "action_item")).toBe(2);
   });
@@ -163,7 +163,7 @@ describe("decisions on the current list", () => {
     decide(db, officer, { week: label(21), psgcs: [ALCALA, ANISLAG], decision: "confirmed", reason: "" }, at(21));
     const notice = (psgc: string) => barangayDetail(db, DARAGA, psgc, at(21)).notice!;
     expect(notice(ALCALA)).toMatchObject({ basis: "confirmed", puroks: ["PUROK 2"], wholeBarangay: false, byTotal: false, dataLabel: "SYNTHETIC" });
-    expect(notice(ANISLAG)).toMatchObject({ puroks: [], wholeBarangay: true, byTotal: true });
+    expect(notice(ANISLAG)).toMatchObject({ basis: "possible", puroks: [], wholeBarangay: true, byTotal: false }); // no purok in its file: only possible
     expect(Object.keys(notice(ALCALA)).sort()).toEqual(["basis", "byCount", "byTotal", "dataLabel", "puroks", "wholeBarangay"]);
   });
 

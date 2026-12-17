@@ -1,0 +1,42 @@
+{
+  "source": "OpenStreetMap, through the public Overpass service",
+  "endpoint": "https://overpass-api.de/api/interpreter",
+  "attribution": "© OpenStreetMap contributors",
+  "licence": "Open Database Licence 1.0 (https://opendatacommons.org/licenses/odbl/1-0/)",
+  "method": "Each way is simplified to about 8 m and rounded to 5 decimals; ways under about 55 m are dropped. Nothing is added or renamed.",
+  "left_out": "tertiary and smaller roads, streams, and all names; the coastline is a line only (no land or sea fill)",
+  "entries": [
+    {
+      "file": "raw/openstreetmap_main_roads_2026-12-15.json",
+      "what": "motorway, trunk, primary and secondary roads",
+      "query": "[out:json][timeout:100];way[\"highway\"~\"^(motorway|trunk|primary|secondary)$\"](12.98,123.6,13.255,123.852);out geom tags;",
+      "sha256": "1384e2e0fd4d56dd3db52d907369657dfd41c1c947bb2760ff1618c66299ee6e",
+      "bytes": 486197,
+      "date_fetched": "2026-12-15",
+      "osm_data_timestamp_utc": "2026-12-15T10:23:25Z",
+      "ways_kept": 242
+    },
+    {
+      "file": "raw/openstreetmap_rivers_and_coast_2026-12-15.json",
+      "what": "rivers, canals and the coastline",
+      "query": "[out:json][timeout:100];(way[\"waterway\"~\"^(river|canal)$\"](12.98,123.6,13.255,123.852);way[\"natural\"=\"coastline\"](12.98,123.6,13.255,123.852););out geom tags;",
+      "sha256": "4452827af16198fb44b8f09ade0e8e39c35e25c7aab4f69d892991ee57224129",
+      "bytes": 776503,
+      "date_fetched": "2026-12-15",
+      "osm_data_timestamp_utc": "2026-12-15T10:22:21Z",
+      "ways_kept": 188
+    }
+  ],
+  "output": {
+    "file": "basemap.json",
+    "sha256": "47794bf742d363f5ab71e3f9ae79084e6db6911a8222805b373a6f65ff3b5280",
+    "lines": 430,
+    "by_kind": {
+      "road_major": 153,
+      "road_secondary": 89,
+      "river": 167,
+      "canal": 3,
+      "coast": 18
+    }
+  }
+}

@@ -122,8 +122,9 @@ def build() -> dict:
         rows = rows[rows["town_psgc"] == DARAGA].sort_values("psgc")
         daraga = SimpleNamespace(barangay_weeks=data.barangay_weeks, purok_weeks=data.purok_weeks)
         codes = list(rows["psgc"])
-        # made-up purok counts: 4 cases cannot fit the first one's 1 purok, and can fit the other's 5
-        purok_counts = {codes[0]: 5, codes[3]: 1}
+        # made-up purok counts: 4 cases cannot fit the fourth one's 1 purok, and can fit the first one's 5; the third has no
+        # purok in its file, and its 12 cases cannot fit its 4 puroks at 2 each: confirmed by count with no purok data
+        purok_counts = {codes[0]: 5, codes[2]: 4, codes[3]: 1}
         panel = case_panel(daraga, calendar, codes, DELAY, purok_counts)
         probabilities = [predict(document, row) for row in rows[document["features"]].to_dict("records")]
         levels = level_of(np.array(probabilities), bounds)
@@ -134,7 +135,7 @@ def build() -> dict:
             expected.append({
                 "psgc": code, "features": {k: float(v) for k, v in row.items()}, "neighbours": int(rows["neighbour_count"].iloc[i]),
                 "probability": probabilities[i], "level": int(levels[i]), "cluster": cluster,
-                "by_total": bool(panel["by_total"][origin, i]), "by_count": bool(panel["by_count"][origin, i]),
+                "by_count": bool(panel["by_count"][origin, i]),
                 "possible_total": int(panel["total"][origin, i]) if possible else None,
                 "on_list": bool(levels[i] >= tier1_from or cluster or possible),
             })

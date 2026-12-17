@@ -8,8 +8,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { AppError } from "../errors";
 import { Barangay, loadBarangays } from "./barangays";
-import { REGISTRY_DIR } from "./files";
-import { LabelPoint, loadLabelPoints } from "./labelPoints";
+import { BASEMAP_FILE, BASEMAP_MANIFEST, Basemap, townBasemap } from "./basemap";
+import { BARANGAYS_FILE, REGISTRY_DIR, TOWNS_FILE } from "./files";
+import { LABEL_POINTS_FILE, LabelPoint, loadLabelPoints } from "./labelPoints";
 import { nameKey } from "./names";
 import { Town, loadTowns } from "./towns";
 
@@ -29,12 +30,14 @@ export interface Outlines {
   height: number;
   /** x and y: the barangay's label point, where its bubble is drawn. */
   barangays: { psgc: string; name: string; x: number; y: number; rings: Ring[] }[];
+  /** Roads, rivers and the coast under the outlines, or null if their file is missing or wrong. */
+  basemap: Basemap | null;
 }
 
 /** A point in latitude and longitude on the same scale as the outlines. */
 export type Projector = (lat: number, lon: number) => [number, number];
 
-const cache = new Map<string, { outlines: Outlines; project: Projector }>();
+const cache = new Map<string, { stamp: string; outlines: Outlines; project: Projector }>();
 
 /** Whether the point lies inside the rings (even-odd, so holes count as outside). */
 export function insideRings(rings: readonly Ring[], x: number, y: number): boolean {
@@ -114,19 +117,41 @@ export function buildOutlines(town: Town, barangays: readonly Barangay[], raw: s
       psgc: b.psgc, name: b.name, x: x(labels.get(b.psgc)!.lon), y: y(labels.get(b.psgc)!.lat),
       rings: rings.get(b.psgc)!.map((ring) => ring.map(([lon, lat]): [number, number] => [x(lon), y(lat)])),
     })),
+    basemap: null,
   };
   return { outlines, project: (lat, lon) => [x(lon), y(lat)] };
 }
 
-function build(townPsgc: string, barangays: readonly Barangay[]): { outlines: Outlines; project: Projector } {
-  const town = loadTowns().find((t) => t.psgc === townPsgc);
-  if (!town) throw new AppError(404, "No outlines are stored for this town.");
-  return buildOutlines(town, barangays, fs.readFileSync(path.join(REGISTRY_DIR, "..", path.basename(town.boundaryFile)), "utf8"));
+/** The files an outline is built from, and when each last changed. */
+function files(town: Town): string[] {
+  return [path.join(REGISTRY_DIR, "..", path.basename(town.boundaryFile)), BARANGAYS_FILE, LABEL_POINTS_FILE, TOWNS_FILE];
+}
+const stampOf = (town: Town) => [...files(town), BASEMAP_FILE, BASEMAP_MANIFEST].filter((f) => fs.existsSync(f)).map((f) => `${fs.statSync(f).mtimeMs}:${fs.statSync(f).size}`).join("|");
+
+function build(town: Town): { outlines: Outlines; project: Projector } {
+  try {
+    const made = buildOutlines(town, loadBarangays(), fs.readFileSync(files(town)[0], "utf8"));
+    const { width, height } = made.outlines;
+    made.outlines.basemap = townBasemap(made.project, width, height, Math.max(width, height) * 0.2);
+    return made;
+  } catch (err) {
+    // the officer sees what is wrong with the data files, not a bare "something went wrong"
+    if (err instanceof AppError) throw err;
+    console.error("[map] the outline files could not be used:", (err as Error).message);
+    throw new AppError(500, `The map's outline files could not be used. ${(err as Error).message}`);
+  }
 }
 
-/** Read once per town: the files do not change while the app runs. */
+/** Built once per town, and again when one of its files has changed, so replacing a file needs no restart. */
 function built(townPsgc: string) {
-  return cache.get(townPsgc) ?? cache.set(townPsgc, build(townPsgc, loadBarangays())).get(townPsgc)!;
+  const town = loadTowns().find((t) => t.psgc === townPsgc);
+  if (!town) throw new AppError(404, "No outlines are stored for this town.");
+  const stamp = stampOf(town);
+  const have = cache.get(townPsgc);
+  if (have && have.stamp === stamp) return have;
+  const fresh = { stamp, ...build(town) };
+  cache.set(townPsgc, fresh);
+  return fresh;
 }
 
 export const townOutlines = (townPsgc: string): Outlines => built(townPsgc).outlines;

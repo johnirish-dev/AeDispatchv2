@@ -6,8 +6,9 @@ import { ApiError, get } from "../shared/api.js";
 import { announce, clear, h, showState } from "../shared/dom.js";
 import { icon } from "../shared/icons.js";
 import { mountShell } from "../shared/shell.js";
+import { listSkeleton } from "../shared/skeleton.js";
 import { strings } from "../shared/strings.js";
-import { clusterBadge, clusterCard, clusterNote, levelBadge, nameLink, problemNote, statusNote, weekLine, weekText } from "./parts.js";
+import { basisFilter, caseNote, day, clusterBadge, clusterCard, clusterNote, forecastBadge, inFilter, levelBadge, nameLink, problemNote, statusNote, weekText } from "./parts.js";
 
 const t = strings.officer.queue;
 const shared = strings.officer.shared;
@@ -15,6 +16,7 @@ const shared = strings.officer.shared;
 const head = h("header", { class: "page-head" }, h("div", {}, h("h1", { class: "page-title" }, t.title)));
 const body = h("div", { class: "stack" });
 let query = "";
+let basis = "all";
 
 // lower case and without accents, so "banag" finds "Bañag"
 const plain = (text) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
@@ -46,10 +48,11 @@ function row(b, rank, listed, current) {
       h(
         "span",
         { class: "marks" },
-        listed.has(b.psgc) ? h("span", { class: "badge" }, b.newThisWeek ? (current ? shared.new : shared.newThen) : current ? shared.still : shared.stillThen) : null,
+        listed.has(b.psgc) && b.newThisWeek ? h("span", { class: "badge" }, current ? shared.new : shared.newThen) : null,
         clusterBadge(b),
+        forecastBadge(b, listed.has(b.psgc)),
       ),
-      clusterNote(b) ? h("span", { class: "status-note" }, clusterNote(b)) : null,
+      h("span", { class: "status-note" }, caseNote(b)),
     ),
   );
 }
@@ -61,28 +64,30 @@ function ranked(data) {
   const holder = h("div");
   const found = h("p", { class: "sr-only", role: "status" });
   const draw = () => {
-    const rows = s.ranked.map((b, i) => [b, i + 1]).filter(([b]) => plain(b.name).includes(plain(query.trim())));
+    const rows = s.ranked.map((b, i) => [b, i + 1]).filter(([b]) => plain(b.name).includes(plain(query.trim())) && inFilter(b, basis, listed.has(b.psgc)));
     clear(holder).append(
       rows.length
         ? table(t.caption(s.week.label), [t.columns.barangay, t.columns.risk, t.columns.score, t.columns.status], rows.map(([b, rank]) => row(b, rank, listed, s.current)))
         : h("p", { class: "empty" }, t.noMatch),
     );
-    found.textContent = query.trim() ? t.matches(rows.length) : "";
+    found.textContent = query.trim() || basis !== "all" ? t.matches(rows.length) : "";
   };
   draw();
   return h(
     "section",
-    { class: "card", "aria-labelledby": "ranked-title" },
-    h("div", { class: "card__head" }, h("div", {}, h("h2", { id: "ranked-title" }, s.current ? t.rankedTitle(s.week.label) : t.lastTitle(s.week.label)), h("p", { class: "card__sub" }, s.current ? t.scoreNote : t.lastNote(weekText(s.casesTo))))),
+    // this week needs no heading (the page subtitle names the week); an earlier week keeps one, so it is not taken for this week's
+    { class: "card", "aria-label": s.current ? t.rankedTitle(s.week.label) : t.lastTitle(s.week.label) },
+    s.current ? null : h("div", { class: "card__head" }, h("div", {}, h("h2", {}, t.lastTitle(s.week.label)), h("p", { class: "card__sub" }, t.lastNote(weekText(s.casesTo))))),
     h(
       "div",
-      { class: "toolbar" },
+      { class: "toolbar queue__toolbar" },
       h(
         "div",
         { class: "search" },
         icon("search"),
         h("input", { class: "input search__input", type: "search", value: query, placeholder: t.search, "aria-label": t.searchLabel, autocomplete: "off", oninput: (e) => ((query = e.target.value), draw()) }),
       ),
+      basisFilter(["all", "confirmed", "possible", "forecast", "notRecommended"], basis, (key) => ((basis = key), draw()), (key) => s.ranked.filter((b) => inFilter(b, key, listed.has(b.psgc))).length),
     ),
     found,
     holder,
@@ -115,7 +120,16 @@ function draw(data) {
   head.querySelector(".page-head__sub")?.remove();
   const problem = problemNote(data);
   if (problem) return void clear(body).append(problem);
-  head.firstElementChild.append(weekLine(data));
+  // the week, and apart from it how old the cases are, since the two are not the same week
+  head.firstElementChild.append(
+    h(
+      "p",
+      { class: "page-head__sub queue__week" },
+      h("strong", {}, t.weekName(data.week.label)),
+      h("span", { class: "queue__dates" }, t.weekDates(day(data.week.start), day(data.week.end))),
+      h("span", { class: "badge" }, t.casesUpTo(data.casesTo.label)),
+    ),
+  );
   // where the scores are for another week, this week's clusters are still shown, above them
   clear(body).append(
     ...[
@@ -137,7 +151,7 @@ async function load() {
   }
 }
 
-body.append(h("p", { class: "muted", role: "status" }, shared.loading));
+body.append(listSkeleton());
 document.getElementById("main").append(head, body);
 mountShell({ active: "queue" });
 load();

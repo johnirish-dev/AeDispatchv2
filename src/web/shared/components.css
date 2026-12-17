@@ -118,8 +118,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--s-2);
-  min-height: 148px;
-  padding: var(--s-4) var(--s-5) var(--s-4);
+  min-height: 84px;
+  padding: var(--s-3) var(--s-4);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
   background: var(--surface);
@@ -130,10 +130,10 @@
 }
 .stat__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-3); }
 .stat__label { font-size: var(--fs-md); font-weight: 500; }
-.stat__value { margin-top: auto; font-size: 44px; font-weight: 500; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.stat__value { margin-top: auto; font-size: 32px; font-weight: 500; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .stat__note { display: flex; align-items: center; gap: var(--s-2); color: var(--brand); font-size: var(--fs-xs); }
 .stat__note::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; opacity: 0.55; }
-.stat--hero { border-color: transparent; background: linear-gradient(150deg, #2b8f5e 0%, #1f7a50 45%, #135a38 100%); color: #fff; }
+.stat--hero { border-color: transparent; background: #1f7a50; color: #fff; }
 .stat--hero .round { border-color: transparent; background: #fff; color: var(--brand-dark); }
 .stat--hero .stat__note { color: #d6f0e0; }
 @media (hover: hover) and (pointer: fine) {
@@ -144,9 +144,9 @@
 .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-4); }
 @media (max-width: 1099px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 479px) {
-  .stat { min-height: 120px; padding: var(--s-3) var(--s-4); }
+  .stat { min-height: 72px; padding: var(--s-3) var(--s-4); }
   .stat__label { font-size: var(--fs-sm); }
-  .stat__value { font-size: 34px; }
+  .stat__value { font-size: 28px; }
   .stat .round { width: 30px; height: 30px; }
   .stat__note { font-size: 11px; }
 }
@@ -370,7 +370,6 @@
   gap: var(--s-4);
   min-height: 100vh;
   padding: var(--s-4);
-  transition: grid-template-columns 0.2s var(--ease-out);
 }
 .sidebar {
   position: sticky;

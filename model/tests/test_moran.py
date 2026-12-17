@@ -7,7 +7,7 @@ import pytest
 from model import paths
 from model.moran import ALPHA, benjamini_hochberg, global_morans_i, local_morans_i
 from model.registry import load_registry
-from model.shared_moran_fixture import FIXTURE, build
+from model.shared_moran_fixture import FIXTURES, build
 from model.spatial import SpatialError, load_adjacency, row_standardised
 
 
@@ -175,7 +175,7 @@ def test_runs_on_the_real_neighbours_with_the_synthetic_cases_but_proves_nothing
 
     registry = load_registry(paths.BARANGAYS)
     adjacency = load_adjacency(paths.ADJACENCY, registry)
-    file = next(paths.SYNTHETIC_DIR.glob("SYNTHETIC_*.csv"))
+    file = next(paths.SYNTHETIC_DIR.glob("SYNTHETIC_weekly_cases_*.csv"))
     cases = pd.read_csv(file, dtype={"week": str, "barangay": str, "purok": str}, keep_default_na=False)
     last_year = cases[cases["week"].str.startswith("2025")].groupby(["municipality", "barangay"])["cases"].sum()
     by_code = {b.psgc: b for b in registry}
@@ -199,6 +199,16 @@ def test_the_correction_only_removes_findings():
     assert not (local["stands_out"] & (local["cluster"] == "Not significant")).any()
 
 
-def test_shared_fixture_is_current():
-    # the app's Moran's I is tested against this file, so it must be what the reference gives now
-    assert json.loads(FIXTURE.read_text(encoding="utf-8")) == build()
+def test_shared_fixtures_are_current():
+    # the app's Moran's I is tested against these files, so they must be what the reference gives now
+    for town, file in FIXTURES.items():
+        assert json.loads(file.read_text(encoding="utf-8")) == build(town), file.name
+
+
+def test_the_fixtures_cover_the_correction_boundary_and_a_barangay_with_few_neighbours():
+    for file in FIXTURES.values():
+        fixture = json.loads(file.read_text(encoding="utf-8"))
+        edge = next(c for c in fixture["cases"] if "boundary" in c["title"])
+        q = [r["q"] for r in edge["local"]]
+        assert any(0.03 < v <= 0.05 for v in q) and any(0.05 < v < 0.09 for v in q), file.name  # both sides of 0.05
+        assert any("fewest neighbours" in c["title"] for c in fixture["cases"])

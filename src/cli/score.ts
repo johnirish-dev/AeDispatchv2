@@ -25,7 +25,7 @@ run(async () => {
     console.log(`${result.week} was not scored: it needs weather up to ${result.needs}, and it is stored up to ${result.weatherTo}.`);
     for (const c of result.clusters) {
       console.log(c.confirmed
-        ? `${names.get(c.psgc)}: confirmed cluster (${c.count} cases${c.byTotal ? `; ${BY_TOTAL_CLUSTER_TEXT}` : ""}${c.byCount ? `; ${BY_COUNT_CLUSTER_TEXT}` : ""})`
+        ? `${names.get(c.psgc)}: confirmed cluster (${c.count} cases${c.byCount ? `; ${BY_COUNT_CLUSTER_TEXT}` : ""})`
         : `${names.get(c.psgc)}: ${POSSIBLE_CLUSTER_TEXT} (barangay total ${c.total})`);
     }
     console.log(`Cases up to ${result.casesTo}. Earlier scores are kept.`);

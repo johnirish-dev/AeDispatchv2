@@ -10,15 +10,25 @@ import { AppError } from "../../errors";
 import { loadNeighbours } from "../../registry/adjacency";
 import { listBarangays } from "../../registry/barangays";
 import { townProjector } from "../../registry/outlines";
-import { loadPurokLocations } from "../../registry/purokLocations";
+import { PurokLocation, loadPurokLocations } from "../../registry/purokLocations";
 import { purokKey, purokLookalikeKey } from "../../registry/puroks";
 import { Week, WeekCalendar } from "../../registry/weekCalendar";
 import { CLUSTER_MIN_CASES, CLUSTER_WEEKS } from "./cluster";
 import { MISSING_WEEK, NO_COUNTS } from "./features";
 import { QueueRow, queueFor } from "./score";
 
-/** A count below this is never shown (the privacy rules' minimum). */
-export const MIN_SHOWN = 3;
+/**
+ * The smallest count that may be shown (the privacy rules' minimum, default 3). Set MAP_MIN_SHOWN to raise it;
+ * a figure below 3 is refused, because it would show small counts.
+ */
+export function minShownFrom(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = (env.MAP_MIN_SHOWN ?? "").trim();
+  if (raw === "") return 3;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 3) throw new Error("MAP_MIN_SHOWN must be a whole number of 3 or more: a lower figure would show small counts.");
+  return n;
+}
+export const MIN_SHOWN = minShownFrom();
 /** Cases per 1,000 people over the two latest weeks: "low" under this, "high" from it. */
 export const RATE_EDGE = 5;
 
@@ -132,7 +142,8 @@ export function townMap(db: Db, townPsgc: string, week = ""): TownMap {
       psgc: r.psgc, name: r.name, level: r.level,
       cluster: r.cluster ? "confirmed" : r.possibleTotal !== null ? "possible" : null,
       clusterByTotal: r.clusterByTotal, clusterByCount: r.clusterByCount,
-      bin: countsKnown(r) ? rateBin(r.total!, population.get(r.psgc)!) : null,
+      // no bin where the counts or the barangay's population are not known: a missing population is never read as 0
+      bin: countsKnown(r) && population.get(r.psgc) ? rateBin(r.total!, population.get(r.psgc)!) : null,
       standsOut: pattern.standsOut.get(r.psgc) ?? null,
       reason: r.reason,
     })),
@@ -143,7 +154,8 @@ export function townMap(db: Db, townPsgc: string, week = ""): TownMap {
 /** Something the officer should know about the locations of a barangay's puroks. */
 export type PurokNote =
   | { kind: "near_edge"; purok: string; metres: number }
-  | { kind: "lookalike"; purok: string; caseName: string };
+  | { kind: "lookalike"; purok: string; caseName: string }
+  | { kind: "locations_file" };
 
 export interface PurokPanel {
   psgc: string;
@@ -188,8 +200,15 @@ export function purokPanel(db: Db, townPsgc: string, psgc: string, week = "", lo
     const have = byKey.get(purokKey(r.purok));
     byKey.set(purokKey(r.purok), { name: have?.name ?? r.purok, cases: (have?.cases ?? 0) + r.cases });
   }
-  const points = loadPurokLocations(listBarangays(db), locationsFile).get(psgc) ?? new Map();
   const notes: PurokNote[] = [];
+  // a faulty locations file must not take the whole panel down: the counts show, the markers do not
+  let points = new Map<string, PurokLocation>();
+  try {
+    points = loadPurokLocations(listBarangays(db), locationsFile).get(psgc) ?? new Map();
+  } catch (err) {
+    console.error("[map] purok_locations.csv is not valid, so no purok markers are shown:", (err as Error).message);
+    notes.push({ kind: "locations_file" });
+  }
   const fromCases = new Map([...byKey.entries()].map(([key, p]) => [purokLookalikeKey(p.name), p.name]));
   for (const [key, p] of points) {
     if (p.outsideM > 0) notes.push({ kind: "near_edge", purok: p.name, metres: p.outsideM });
