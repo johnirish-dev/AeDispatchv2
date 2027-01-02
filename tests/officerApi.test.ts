@@ -118,18 +118,15 @@ describe("the dashboard and queue over the API", () => {
     expect((await api.client().get("/api/officer/overview")).status).toBe(401);
   });
 
-  it("keeps the decision routes to signed-in officers and their own town", async () => {
+  it("keeps the report routes to signed-in officers and their own town", async () => {
     const theirs = barangays.find((b) => b.townPsgc === LEGAZPI)!.psgc;
     const stranger = api.client();
     for (const res of [
-      await stranger.get("/api/officer/decisions"), await stranger.post("/api/officer/decisions"), await stranger.get(`/api/officer/barangays/${theirs}`),
-      await stranger.post(`/api/officer/barangays/${theirs}/team-visit`), await stranger.post("/api/officer/actions/1/status"),
+      await stranger.get("/api/officer/report"), await stranger.get("/api/officer/statistics"), await stranger.post("/api/officer/report/sent"), await stranger.get(`/api/officer/barangays/${theirs}`),
+      await stranger.post(`/api/officer/barangays/${theirs}/team-visit`),
     ]) expect(res.status).toBe(401);
     expect((await daraga.get(`/api/officer/barangays/${theirs}`)).status).toBe(404);
     expect((await daraga.get("/api/officer/barangays/nothing")).status).toBe(404);
-    expect((await daraga.post("/api/officer/actions/1/status", { status: "done" })).status).toBe(404);
-    expect((await daraga.post("/api/officer/decisions", { week: "2026-W01", psgcs: [], decision: "confirmed" })).status).toBe(400);
-    expect((await daraga.post("/api/officer/decisions", { week: "2026-W01", psgcs: ["0500503001"], decision: "maybe" })).status).toBe(400);
   });
 
   it("sends the server clock with the overview, for the dashboard's date and time", async () => {

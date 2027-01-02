@@ -1,5 +1,5 @@
 // The week calendar, read from data/registry/week_calendar.csv (built by model/week_calendar.py).
-// PROVISIONAL: Monday-to-Sunday weeks until the health office confirms its morbidity week.
+// PROVISIONAL: Sunday-to-Saturday weeks, as on the provincial health office's charts, until the office confirms them.
 // Weeks are always looked up in the table, never computed by formula.
 
 import { isValidDate } from "../util/dates";

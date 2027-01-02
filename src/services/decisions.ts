@@ -1,8 +1,11 @@
-// What the officer decides about the barangays on the current week's list, and what is kept of it.
-// An item is one barangay over consecutive listed weeks, so a still recommended one keeps its
-// decision, also when its situation eases. When it gets more serious (model only, then possible
-// cluster, then confirmed cluster) it is a new item and is decided again. Nothing here feeds the
-// score or the evaluation, and nothing is sent anywhere.
+// The weekly report: the barangays on the current week's list, with what the officer has recorded
+// about them. The officer does not decide whether the health workers go out; they send the list and
+// mark a barangay done when the workers report back. An item is one barangay over consecutive listed
+// weeks, so a still recommended one stays done, also when its situation eases; when it gets more
+// serious (model only, then possible cluster, then confirmed cluster) it is a new item. Items are
+// made only when the report is sent or something is recorded. Confirmations and rejections recorded
+// before the report replaced the decision page are kept and still shown on the barangay page.
+// Nothing here feeds the score or the evaluation, and nothing is sent anywhere.
 
 import type { Db } from "../db/connection";
 import { AppError } from "../errors";
@@ -12,6 +15,7 @@ import { databaseLabel } from "./dataLabel";
 import type { ModelFile } from "./modelInstall";
 import { CLUSTER_WEEKS } from "./scoring/cluster";
 import type { Features } from "./scoring/features";
+import { MIN_SHOWN } from "./scoring/map";
 import { townOverview, Overview } from "./scoring/overview";
 import { contributions } from "./scoring/predict";
 import { loadStoredWeather } from "./weather/daily";
@@ -23,7 +27,6 @@ export const STATUSES = ["not_started", "in_progress", "done"] as const;
 export type Status = (typeof STATUSES)[number];
 
 const HISTORY_WEEKS = 6;
-const DONE_SHOWN = 8;
 
 export interface Officer {
   id: number;
@@ -55,7 +58,7 @@ export interface ItemState {
   status: (Who & { status: Status }) | null;
 }
 
-export type ListedRow = QueueRow & ItemState & { basis: Basis; needsDecision: boolean };
+export type ListedRow = QueueRow & ItemState & { basis: Basis };
 
 interface Item {
   id: number;
@@ -126,7 +129,7 @@ function openItem(db: Db, now: Current, row: QueueRow): Item | undefined {
 function listed(db: Db, now: Current, row: QueueRow): ListedRow {
   const item = openItem(db, now, row);
   const state = item ? stateOf(db, item) : NOTHING;
-  return { ...row, ...state, basis: basisOf(row), needsDecision: !state.decision };
+  return { ...row, ...state, basis: basisOf(row) };
 }
 
 /** Where to search, from the case data of the two latest known weeks. */
@@ -154,28 +157,56 @@ function factsOf(db: Db, now: Current, row: QueueRow): NoticeFacts {
 }
 
 /** The notice facts kept with an item; the score kept beside them is not part of a notice. */
-function confirmedFacts(item: Item): NoticeFacts {
+function keptFacts(item: Item): NoticeFacts {
   const { basis, byTotal, byCount, puroks, wholeBarangay } = JSON.parse(item.snapshot) as NoticeFacts;
   return { basis, byTotal, byCount, puroks, wholeBarangay };
 }
 
-export function decisionList(db: Db, townPsgc: string, options: ScoreOptions = {}) {
+/** Sent out or worked on: confirmed on the old decision page, or given a status. A team visit alone is not. */
+const tracked = (state: ItemState) => state.decision?.decision === "confirmed" || state.status !== null;
+
+export interface ReportRow {
+  psgc: string;
+  name: string;
+  basis: Basis;
+  level: number | null;
+  /** Cases in the two latest known weeks; null where fewer than the smallest count that may be shown. */
+  cases: number | null;
+  /** Puroks with cases, the busiest first, each with its own count; null where that count is below the smallest that may be shown. */
+  puroks: { name: string; cases: number | null }[];
+}
+
+/** Puroks with cases in the window, the busiest first; one with a hidden count is not ranked by it. */
+function purokCounts(db: Db, psgc: string, weeks: string[]) {
+  const shown = (cases: number) => (cases < MIN_SHOWN ? null : cases);
+  return purokCases(db, psgc, weeks)
+    .filter((p) => p.cases > 0)
+    .map((p) => ({ name: p.name, cases: shown(p.cases) }))
+    .sort((a, b) => (b.cases ?? 0) - (a.cases ?? 0) || a.name.localeCompare(b.name, "en", { numeric: true }));
+}
+
+export function weeklyReport(db: Db, townPsgc: string, options: ScoreOptions = {}) {
   const now = current(db, townPsgc, options);
-  const rows = [...now.rows.values()].map((row) => listed(db, now, row));
-  const open = new Set(rows.map((r) => r.itemId));
-  const names = new Map(listBarangays(db).filter((b) => b.townPsgc === townPsgc).map((b) => [b.psgc, b.name]));
-  const earlier = (db.prepare("SELECT id, psgc, week, basis, snapshot FROM action_item ORDER BY id DESC").all() as Item[])
-    .filter((item) => names.has(item.psgc) && !open.has(item.id))
-    .map((item) => ({ psgc: item.psgc, name: names.get(item.psgc)!, basis: item.basis, ...stateOf(db, item) }))
-    .filter((item) => item.decision?.decision === "confirmed");
+  const weeks = now.ready ? windowWeeks(now, CLUSTER_WEEKS) : [];
+  const weekCases = db.prepare("SELECT cases FROM current_case_week WHERE psgc = ? AND week = ?");
+  const rows: ReportRow[] = [...now.rows.values()].map((row) => {
+    const total = weeks.reduce((sum, week) => sum + ((weekCases.get(row.psgc, week) as { cases: number } | undefined)?.cases ?? 0), 0);
+    return {
+      psgc: row.psgc, name: row.name, basis: basisOf(row), level: row.level,
+      // the text is passed on in a group chat, so a small count is not put in it at all
+      cases: total < MIN_SHOWN ? null : total,
+      puroks: purokCounts(db, row.psgc, weeks),
+    };
+  });
   return {
     problem: now.overview.problem,
     week: now.overview.week,
+    casesTo: now.overview.casesTo,
     needsWeather: now.overview.needsWeather,
     scored: now.overview.scores?.current ?? false,
-    items: rows,
-    // confirmed earlier and no longer on the list: what is not done stays until it is
-    followUp: [...earlier.filter((i) => i.status?.status !== "done"), ...earlier.filter((i) => i.status?.status === "done").slice(0, DONE_SHOWN)],
+    dataLabel: databaseLabel(db) ?? null,
+    minShown: MIN_SHOWN,
+    rows,
   };
 }
 
@@ -215,8 +246,8 @@ export function barangayDetail(db: Db, townPsgc: string, psgc: string, options: 
     };
   }
 
-  // a notice exists only for a confirmed action: the current facts while it is listed, else what was confirmed
-  const facts: NoticeFacts | null = state.decision?.decision !== "confirmed" ? null : found ? factsOf(db, now, found) : confirmedFacts(item!);
+  // a notice for every listed barangay; off the list, only what was recorded for one that was sent or worked on
+  const facts: NoticeFacts | null = found ? factsOf(db, now, found) : item && tracked(state) ? keptFacts(item) : null;
   const entries = db.prepare(
     `SELECT e.kind, e.value, e.reason, e.at, u.display_name AS by, i.week, i.id AS item, i.basis FROM (
        SELECT item_id, 'decision' AS kind, decision AS value, reason, officer_id, at FROM action_decision
@@ -266,31 +297,6 @@ function onList(db: Db, officer: Officer, now: Current, week: string, psgc: stri
   return row;
 }
 
-/** Confirms several at once, or rejects one with a reason. A confirmation stays; a rejection can be changed. */
-export function decide(db: Db, officer: Officer, input: { week: string; psgcs: string[]; decision: Decision; reason: string }, options: ScoreOptions = {}): void {
-  if (input.decision === "rejected" && !input.reason) throw new AppError(400, "A rejection needs a reason.");
-  if (input.decision === "rejected" && input.psgcs.length !== 1) throw new AppError(400, "Reject one barangay at a time.");
-  const at = (options.now ?? new Date()).toISOString();
-  db.transaction(() => {
-    const now = current(db, officer.townPsgc, options);
-    for (const psgc of input.psgcs) {
-      const row = onList(db, officer, now, input.week, psgc);
-      const itemId = itemFor(db, now, row, at);
-      const held = latest<{ decision: Decision }>(db, "action_decision", "t.decision", itemId)?.decision;
-      if (held === "confirmed") {
-        if (input.decision === "confirmed") continue;
-        throw new AppError(409, "This recommendation is already confirmed.");
-      }
-      // An item opened at a higher level (by a team visit, or rejected then) holds the level it is
-      // decided at now, so that rising to that level again is decided again.
-      db.prepare("UPDATE action_item SET basis = ?, snapshot = ? WHERE id = ? AND basis <> ?")
-        .run(basisOf(row), snapshotOf(db, now, row), itemId, basisOf(row));
-      db.prepare("INSERT INTO action_decision (item_id, decision, reason, officer_id, at) VALUES (?, ?, ?, ?, ?)")
-        .run(itemId, input.decision, input.decision === "rejected" ? input.reason : "", officer.id, at);
-    }
-  })();
-}
-
 export function recordVisit(db: Db, officer: Officer, input: { week: string; psgc: string; visit: boolean; reason: string }, options: ScoreOptions = {}): void {
   const at = (options.now ?? new Date()).toISOString();
   db.transaction(() => {
@@ -302,11 +308,19 @@ export function recordVisit(db: Db, officer: Officer, input: { week: string; psg
   })();
 }
 
-export function setStatus(db: Db, officer: Officer, itemId: number, status: Status, now = new Date()): void {
-  const item = db.prepare("SELECT i.id FROM action_item i JOIN barangay b ON b.psgc = i.psgc WHERE i.id = ? AND b.town_psgc = ?").get(itemId, officer.townPsgc);
-  if (!item) throw new AppError(404, "No such recommendation.");
-  if (latest<{ decision: Decision }>(db, "action_decision", "t.decision", itemId)?.decision !== "confirmed") {
-    throw new AppError(409, "Only a confirmed recommendation has a status.");
-  }
-  db.prepare("INSERT INTO action_status (item_id, status, officer_id, at) VALUES (?, ?, ?, ?)").run(itemId, status, officer.id, now.toISOString());
+/**
+ * The report was copied or printed: every listed barangay is now on record, so its notice is still
+ * there after it leaves the list.
+ */
+export function markSent(db: Db, officer: Officer, week: string, options: ScoreOptions = {}): void {
+  const at = (options.now ?? new Date()).toISOString();
+  db.transaction(() => {
+    const now = current(db, officer.townPsgc, options);
+    if (now.overview.week?.label !== week) throw new AppError(409, "The list has changed since this page was opened. Reload it.");
+    for (const row of now.rows.values()) {
+      const itemId = itemFor(db, now, row, at);
+      if (latest<{ status: Status }>(db, "action_status", "t.status", itemId)) continue;
+      db.prepare("INSERT INTO action_status (item_id, status, officer_id, at) VALUES (?, 'not_started', ?, ?)").run(itemId, officer.id, at);
+    }
+  })();
 }

@@ -3,7 +3,7 @@
 // Exact counts: this is the health office's own page.
 
 import { ApiError, get } from "../shared/api.js";
-import { announce, clear, h, showState } from "../shared/dom.js";
+import { announce, clear, h, reveal, showState } from "../shared/dom.js";
 import { icon } from "../shared/icons.js";
 import { mountShell } from "../shared/shell.js";
 import { listSkeleton } from "../shared/skeleton.js";
@@ -145,6 +145,7 @@ function draw(data) {
 async function load() {
   try {
     draw(await get("/api/officer/overview"));
+    reveal(body);
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) return;
     showState(body, "error", { message: err.message || t.loadError, onRetry: load });

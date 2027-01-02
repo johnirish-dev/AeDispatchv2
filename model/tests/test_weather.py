@@ -166,8 +166,8 @@ def daily_frame(start, days, rain, tmean=26.0, tmin=23.0, tmax=31.0):
 
 
 def test_weekly_values_for_a_hand_checked_week():
-    # 2026-11-23 (Monday) to 2026-11-29 is week 2026-W48; rain by day: 0, 0.9, 1.0, 2.5, 0, 10, 0.2
-    daily = daily_frame("2026-11-23", 7, [0.0, 0.9, 1.0, 2.5, 0.0, 10.0, 0.2])
+    # 2026-11-29 (Sunday) to 2026-12-05 is week 2026-W48; rain by day: 0, 0.9, 1.0, 2.5, 0, 10, 0.2
+    daily = daily_frame("2026-11-29", 7, [0.0, 0.9, 1.0, 2.5, 0.0, 10.0, 0.2])
     w = weekly_weather(daily, CALENDAR).iloc[0]
     assert w["week_label"] == "2026-W48"
     assert math.isclose(w["precip_total_mm"], 14.6)
@@ -179,31 +179,31 @@ def test_weekly_values_for_a_hand_checked_week():
 
 
 def test_the_wet_day_limit_is_a_setting():
-    daily = daily_frame("2026-11-23", 7, [0.0, 0.9, 1.0, 2.5, 0.0, 10.0, 0.2])
+    daily = daily_frame("2026-11-29", 7, [0.0, 0.9, 1.0, 2.5, 0.0, 10.0, 0.2])
     assert WET_DAY_MM == 1.0
     assert weekly_weather(daily, CALENDAR, wet_day_mm=0.1).iloc[0]["wet_days"] == 5
     assert weekly_weather(daily, CALENDAR, wet_day_mm=5.0).iloc[0]["wet_days"] == 1
 
 
 def test_partial_weeks_at_either_end_are_left_out():
-    # Thursday 2026-11-19 to Thursday 2026-11-26: only week 2026-W47 (11-16 to 11-22 needs 11-16, so it is partial too)
+    # Thursday 2026-11-19 to Thursday 2026-11-26: no whole Sunday-to-Saturday week
     daily = daily_frame("2026-11-19", 8, [1.0] * 8)
     assert weekly_weather(daily, CALENDAR).empty
-    daily = daily_frame("2026-11-16", 15, [1.0] * 15)  # Mon 11-16 to Mon 11-30: W47 and W48 complete, W49 has one day
+    daily = daily_frame("2026-11-22", 15, [1.0] * 15)  # Sun 11-22 to Sun 12-06: W47 and W48 complete, W49 has one day
     assert weekly_weather(daily, CALENDAR)["week_label"].tolist() == ["2026-W47", "2026-W48"]
 
 
 def test_the_availability_delay_is_one_week_and_a_setting():
     assert WEATHER_AVAILABILITY_DELAY_WEEKS == 1
-    daily = daily_frame("2026-12-21", 7, [0.0] * 7)  # 2026-W52
-    assert weekly_weather(daily, CALENDAR).iloc[0]["available_week"] == "2026-W53"  # 2026 has 53 weeks
-    assert weekly_weather(daily, CALENDAR, availability_delay_weeks=2).iloc[0]["available_week"] == "2027-W01"
+    daily = daily_frame("2026-12-27", 7, [0.0] * 7)  # 2026-W52
+    assert weekly_weather(daily, CALENDAR).iloc[0]["available_week"] == "2027-W01"  # 2026 has 52 weeks
+    assert weekly_weather(daily, CALENDAR, availability_delay_weeks=2).iloc[0]["available_week"] == "2027-W02"
 
 
 def test_the_real_weekly_table_is_complete_and_ends_before_the_last_day():
     daily = StoredMunicipalWeather(DARAGA).daily()
     weekly = weekly_weather(daily, CALENDAR)
-    # 2019-W01 starts on Monday 2018-12-31 but the download starts on 2019-01-01, so that week is partial and left out
+    # 2019-W01 starts on Sunday 2018-12-30 but the download starts on 2019-01-01, so that week is partial and left out
     assert weekly["week_label"].iloc[0] == "2019-W02"
     first = CALENDAR.index("2019-W02")
     assert weekly["week_label"].tolist() == [w.label for w in CALENDAR.weeks[first : first + len(weekly)]]  # no gaps
@@ -276,8 +276,8 @@ def test_averaging_is_by_hand_correct_and_needs_the_same_days():
 
 
 def test_wet_days_are_counted_on_the_averaged_rain():
-    one_cell = daily_frame("2026-11-23", 7, [1.6, 0, 0, 0, 0, 0, 0])
-    other = daily_frame("2026-11-23", 7, [0.0] * 7)
+    one_cell = daily_frame("2026-11-29", 7, [1.6, 0, 0, 0, 0, 0, 0])
+    other = daily_frame("2026-11-29", 7, [0.0] * 7)
     assert weekly_weather(one_cell, CALENDAR).iloc[0]["wet_days"] == 1
     assert weekly_weather(average_daily([one_cell, other]), CALENDAR).iloc[0]["wet_days"] == 0  # 0.8 mm average is not a wet day
 
@@ -307,25 +307,25 @@ def test_a_manifest_that_changes_the_town_series_is_refused(manifest):
 # ---- lags -------------------------------------------------------------------------------------------
 
 def test_a_lag_is_the_value_from_k_calendar_weeks_earlier():
-    daily = daily_frame("2025-12-01", 7 * 8, [float(i // 7) for i in range(56)])  # rain 7*w mm in week w: 0, 7, 14, ...
+    daily = daily_frame("2025-11-30", 7 * 8, [float(i // 7) for i in range(56)])  # rain 7*w mm in week w: 0, 7, 14, ...
     weekly = weekly_weather(daily, CALENDAR)
     lagged = add_lags(weekly, CALENDAR, lags=(1, 2, 3))
     by = lagged.set_index("week_label")
-    # 2026-W01 follows 2025-W52; week 2025-W49 starts 2025-12-01
+    # 2025 has 53 weeks; week 2025-W49 starts 2025-11-30
     assert by.loc["2025-W52", "precip_total_mm_lag1"] == by.loc["2025-W51", "precip_total_mm"]
-    assert by.loc["2026-W01", "precip_total_mm_lag1"] == by.loc["2025-W52", "precip_total_mm"]  # across the year end
-    assert by.loc["2026-W02", "precip_total_mm_lag3"] == by.loc["2025-W51", "precip_total_mm"]
+    assert by.loc["2026-W01", "precip_total_mm_lag1"] == by.loc["2025-W53", "precip_total_mm"]  # across the year end
+    assert by.loc["2026-W02", "precip_total_mm_lag3"] == by.loc["2025-W52", "precip_total_mm"]
     assert math.isnan(by.loc["2025-W49", "precip_total_mm_lag1"])  # the week before the table starts
 
 
 def test_lags_across_week_53():
-    daily = daily_frame("2026-12-14", 7 * 4, [float(i // 7) for i in range(28)])  # 2026-W51 to 2027-W02
+    daily = daily_frame("2025-12-14", 7 * 4, [float(i // 7) for i in range(28)])  # 2025-W51 to 2026-W01
     by = add_lags(weekly_weather(daily, CALENDAR), CALENDAR, lags=(1,)).set_index("week_label")
-    assert by.loc["2027-W01", "precip_total_mm_lag1"] == by.loc["2026-W53", "precip_total_mm"]
+    assert by.loc["2026-W01", "precip_total_mm_lag1"] == by.loc["2025-W53", "precip_total_mm"]
 
 
 def test_a_lag_never_uses_the_same_week_or_later():
-    daily = daily_frame("2026-01-05", 7 * 20, [float(i // 7 + 1) for i in range(140)])
+    daily = daily_frame("2026-01-04", 7 * 20, [float(i // 7 + 1) for i in range(140)])
     weekly = weekly_weather(daily, CALENDAR)
     lagged = add_lags(weekly, CALENDAR, lags=DEFAULT_LAGS)
     changed = weekly.copy()

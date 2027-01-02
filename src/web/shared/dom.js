@@ -47,6 +47,13 @@ export function s(tag, attrs = {}, ...children) {
 export const qs = (selector, root = document) => root.querySelector(selector);
 export const qsa = (selector, root = document) => [...root.querySelectorAll(selector)];
 
+/** Fades in what was just drawn into `el` (the page body, after its loading screen). Called once per load, not on every redraw. */
+export function reveal(el) {
+  el.classList.remove("page-in");
+  void el.offsetWidth; // so a second load plays it again
+  el.classList.add("page-in");
+}
+
 export function clear(el) {
   while (el.firstChild) el.removeChild(el.firstChild);
   return el;

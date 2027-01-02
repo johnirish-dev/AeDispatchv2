@@ -18,7 +18,7 @@ def test_the_stored_table_has_no_gaps_or_overlaps_and_every_week_is_seven_days(c
     for a, b in zip(weeks, weeks[1:]):
         assert b.start == a.end + timedelta(days=1)
     assert all((w.end - w.start).days == 6 for w in weeks)
-    assert all(w.start.weekday() == 0 for w in weeks)  # Monday
+    assert all(w.start.weekday() == 6 for w in weeks)  # Sunday
 
 
 def test_every_week_is_marked_provisional(calendar):
@@ -40,7 +40,7 @@ def test_shared_calendar_fixture(calendar, row):
 
 
 def test_looks_weeks_up_by_label(calendar):
-    assert calendar.week("2026-W45").start == date(2026, 11, 2)
+    assert calendar.week("2026-W45").start == date(2026, 11, 8)
     with pytest.raises(CalendarError):
         calendar.week("2026-W54")
 

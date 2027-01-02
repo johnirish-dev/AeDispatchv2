@@ -16,7 +16,7 @@ Because the outbreaks are made to spread between neighbouring barangays, feature
 
 ## The demo outbreak
 
-`SYNTHETIC_DEMO_outbreak_2019-W01_to_2026-W47.csv` is the same made-up history plus one made-up outbreak in each town, starting in the most populous barangay at 2026-W38 and reaching its neighbours one shared border per week, so the cluster map shows it spreading when the week is moved. Its puroks are numbered 1, 2, 3 and are not any town's real puroks. It ends at 2026-W47 so that every week up to the decision week 2026-W48 can be scored from the stored weather. Made by `model/synthetic_demo.py`:
+`SYNTHETIC_DEMO_outbreak_2019-W01_to_2026-W47.csv` is the same made-up history plus one made-up outbreak in each town, starting in the most populous barangay at 2026-W38 and reaching its neighbours one shared border per week, so the cluster map shows it spreading when the week is moved. Its puroks are numbered 1, 2, 3 and are not any town's real puroks. It ends at 2026-W47. The stored weather reaches only the decision week 2026-W47; later weeks need the weather fetch. Made by `model/synthetic_demo.py`:
 
 ```
 .venv\Scripts\python -m model.synthetic_demo

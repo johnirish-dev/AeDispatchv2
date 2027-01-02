@@ -86,7 +86,7 @@ const stored: StoredWeather = {
   manifest: { ...loadStoredWeather().manifest },
   series: new Map([["main", series[0]], ["south", series[1]]]),
 };
-const NOW = new Date("2026-05-27T02:00:00Z"); // a day of 2026-W22
+const NOW = new Date("2026-06-03T02:00:00Z"); // a day of 2026-W22
 /** No purok counts unless a test gives them: the registry file is filled in by hand. */
 const AT_NOW = { now: NOW, stored, purokCounts: new Map<string, number>() };
 
@@ -183,7 +183,7 @@ describe("scoring a town", () => {
   it("stores nothing without the weather, and still reports the clusters", () => {
     const { db, officer } = setup();
     importCases(db, officer, { name: "a.csv", text: csv(DARAGA) }, "SYNTHETIC");
-    const short = { ...stored, series: new Map([...stored.series].map(([id, days]) => [id, days.filter((d) => d.date < "2026-05-18")])) };
+    const short = { ...stored, series: new Map([...stored.series].map(([id, days]) => [id, days.filter((d) => d.date < "2026-05-24")])) };
     const result = scoreTown(db, DARAGA, { ...AT_NOW, stored: short });
     expect(result).toMatchObject({ status: "waiting_for_weather", week: "2026-W22", needs: "2026-W21", weatherTo: "2026-W20" });
     const listed = result.status === "waiting_for_weather" ? result.clusters : [];
@@ -198,14 +198,14 @@ describe("scoring a town", () => {
     const { db, officer } = setup();
     expect(townOverview(db, DARAGA, AT_NOW)).toMatchObject({ problem: "no_cases", clusters: [], scores: null });
     importCases(db, officer, { name: "a.csv", text: csv(DARAGA) }, "SYNTHETIC");
-    const short = { ...stored, series: new Map([...stored.series].map(([id, days]) => [id, days.filter((d) => d.date < "2026-05-18")])) };
+    const short = { ...stored, series: new Map([...stored.series].map(([id, days]) => [id, days.filter((d) => d.date < "2026-05-24")])) };
 
     // never scored, and the week cannot be: every cluster is unscored and says why
     const waiting = townOverview(db, DARAGA, { ...AT_NOW, stored: short });
     expect(waiting).toMatchObject({ problem: null, week: { label: "2026-W22" }, needsWeather: { label: "2026-W21" }, scores: null });
     expect(waiting.clusters.map((c) => c.cluster)).toEqual([true, false, false, false]);
     expect(waiting.clusters.every((c) => c.probability === null && /weather/.test(c.reason))).toBe(true);
-    expect(waiting.weather).toMatchObject({ to: "2026-05-17", from: "2026-05-11" });
+    expect(waiting.weather).toMatchObject({ to: "2026-05-23", from: "2026-05-17" });
     expect(count(db, "score_run")).toBe(0);
 
     // scored the week before only: those scores are marked as not current
@@ -245,7 +245,7 @@ describe("scoring a town", () => {
   it("never looks past the current week", () => {
     const { db, officer } = setup();
     importCases(db, officer, { name: "a.csv", text: csv(DARAGA) }, "SYNTHETIC");
-    expect(scoreTown(db, DARAGA, { ...AT_NOW, now: new Date("2026-05-20T02:00:00Z") }).week).toBe("2026-W21");
+    expect(scoreTown(db, DARAGA, { ...AT_NOW, now: new Date("2026-05-27T02:00:00Z") }).week).toBe("2026-W21");
     expect(() => scoreTown(db, DARAGA, { ...AT_NOW, week: "2026-W30" })).toThrow(/not started/);
   });
 });

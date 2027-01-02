@@ -34,7 +34,7 @@ def test_the_output_loads_in_complete_mode(tmp_path):
     path = tmp_path / "SYNTHETIC_test.csv"
     write_rows(generate(REGISTRY, CALENDAR, first_week="2025-W50", last_week="2026-W03"), path)
     data = load_weekly_counts(path, registry=REGISTRY, names=MAPPER, calendar=CALENDAR, data_label="SYNTHETIC")
-    assert data.summary.weeks == 6  # 2025 has 52 weeks: W50, W51, W52, then 2026-W01 to W03
+    assert data.summary.weeks == 7  # 2025 has 53 weeks: W50 to W53, then 2026-W01 to W03
     assert data.summary.barangays == len(REGISTRY)
     assert data.summary.has_puroks
 
@@ -51,7 +51,7 @@ def test_the_committed_file_is_labelled_and_regenerates_exactly(tmp_path):
 
 def test_the_committed_file_covers_2019_to_the_last_complete_week_and_loads():
     data = load_weekly_counts(COMMITTED, registry=REGISTRY, names=MAPPER, calendar=CALENDAR, data_label="SYNTHETIC")
-    assert (data.summary.first_week, data.summary.last_week, data.summary.weeks) == ("2019-W01", "2026-W48", 413)
+    assert (data.summary.first_week, data.summary.last_week, data.summary.weeks) == ("2019-W01", "2026-W48", 414)
     with pytest.raises(Exception, match="loaded as REAL"):
         load_weekly_counts(COMMITTED, registry=REGISTRY, names=MAPPER, calendar=CALENDAR, data_label="REAL")
 

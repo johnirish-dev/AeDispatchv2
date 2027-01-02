@@ -38,7 +38,22 @@ interface CaseData {
   importOf: Map<string, Set<number>>;
 }
 
+// Reading every case row of every town is the slowest step of a page, and the rows only change when a case file is
+// imported (imports are only added, never changed). So the loaded data is kept per database and rebuilt when a new
+// import appears or the week calendar changes. Nothing that uses it changes it.
+const loadedCases = new WeakMap<Db, { key: string; data: CaseData }>();
+
 function loadCases(db: Db, calendar: WeekCalendar): CaseData {
+  const last = db.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM case_import").get() as { id: number };
+  const key = `${last.id}|${calendar.weeks.length}|${calendar.weeks[0].label}|${calendar.weeks[calendar.weeks.length - 1].label}`;
+  const kept = loadedCases.get(db);
+  if (kept?.key === key) return kept.data;
+  const data = readCases(db, calendar);
+  loadedCases.set(db, { key, data });
+  return data;
+}
+
+function readCases(db: Db, calendar: WeekCalendar): CaseData {
   const order = new Map(calendar.weeks.map((w, i) => [w.label, i]));
   const data: CaseData = { cases: new Map(), puroks: new Map(), importOf: new Map() };
   const at = <K, V>(map: Map<K, V>, key: K, make: () => V): V => map.get(key) ?? map.set(key, make()).get(key)!;

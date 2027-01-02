@@ -1,8 +1,8 @@
 """The week calendar: one table that says which week every date belongs to.
 
-PROVISIONAL. The health office has not yet confirmed how its morbidity week is
-defined. Until it does, weeks run Monday to Sunday and are labelled like ISO 8601
-weeks ("2026-W45"). To change the definition, change `build_calendar` (or replace
+PROVISIONAL. Weeks run Sunday to Saturday, and week 1 of a year is the first one with
+at least four days in it ("2026-W39" ends on 3 October 2026). This follows the
+provincial health office's posted charts; the office has not yet confirmed it. To change the definition, change `build_calendar` (or replace
 data/registry/week_calendar.csv) and rebuild: Python and TypeScript both read the
 table and never compute weeks by formula.
 """
@@ -16,7 +16,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 STATUS = "PROVISIONAL"
-RULE = "Monday-to-Sunday weeks labelled as ISO 8601 weeks; not yet confirmed by the health office"
+RULE = "Sunday-to-Saturday weeks, week 1 has at least 4 days of its year; taken from provincial charts, not yet confirmed"
 COLUMNS = ["week_label", "week_start", "week_end", "status", "rule"]
 
 # The range the table covers. Wide enough for any case history the health office is likely to have.
@@ -38,14 +38,20 @@ class Week:
 
 def build_calendar(first_year: int = FIRST_YEAR, last_year: int = LAST_YEAR) -> list[Week]:
     """Every week from week 1 of `first_year` to the last week of `last_year` (week-numbering years)."""
-    start = date.fromisocalendar(first_year, 1, 1)
-    stop = date.fromisocalendar(last_year + 1, 1, 1)
     weeks = []
-    while start < stop:
-        year, week, _ = start.isocalendar()
-        weeks.append(Week(f"{year}-W{week:02d}", start, start + timedelta(days=6), STATUS))
-        start += timedelta(days=7)
+    for year in range(first_year, last_year + 1):
+        start, stop = first_day(year), first_day(year + 1)
+        for number in range(1, (stop - start).days // 7 + 1):
+            end = start + timedelta(days=6)
+            weeks.append(Week(f"{year}-W{number:02d}", start, end, STATUS))
+            start = end + timedelta(days=1)
     return weeks
+
+
+def first_day(year: int) -> date:
+    """The Sunday that starts week 1: the one on or before 4 January."""
+    fourth = date(year, 1, 4)
+    return fourth - timedelta(days=(fourth.weekday() + 1) % 7)
 
 
 def write_calendar(weeks: list[Week], path: str | Path) -> None:

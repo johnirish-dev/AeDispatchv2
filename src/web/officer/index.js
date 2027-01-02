@@ -4,7 +4,7 @@
 // A quiet week says so and highlights nothing.
 
 import { ApiError, get } from "../shared/api.js";
-import { clear, h, showState } from "../shared/dom.js";
+import { clear, h, reveal, showState } from "../shared/dom.js";
 import { icon } from "../shared/icons.js";
 import { mountShell } from "../shared/shell.js";
 import { dashboardSkeleton } from "../shared/skeleton.js";
@@ -169,6 +169,7 @@ async function load() {
     clockOffsetMs = Date.parse(data.asOf) - Date.now();
     tick();
     draw(data);
+    reveal(body);
     miniMap.load();
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) return;

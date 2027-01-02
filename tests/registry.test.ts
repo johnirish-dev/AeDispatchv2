@@ -151,10 +151,10 @@ describe("name to PSGC mapping", () => {
 describe("week calendar (PROVISIONAL)", () => {
   const calendar = WeekCalendar.load();
 
-  it("is one unbroken run of Monday-to-Sunday weeks, all marked PROVISIONAL", () => {
+  it("is one unbroken run of Sunday-to-Saturday weeks, all marked PROVISIONAL", () => {
     expect(calendar.weeks.length).toBeGreaterThan(1000);
     for (const w of calendar.weeks) {
-      expect(new Date(`${w.start}T00:00:00Z`).getUTCDay()).toBe(1);
+      expect(new Date(`${w.start}T00:00:00Z`).getUTCDay()).toBe(0);
       expect(w.status).toBe("PROVISIONAL");
     }
   });
@@ -165,7 +165,7 @@ describe("week calendar (PROVISIONAL)", () => {
   });
 
   it("looks weeks up by label, and refuses broken tables", () => {
-    expect(calendar.week("2026-W45").start).toBe("2026-11-02");
+    expect(calendar.week("2026-W45").start).toBe("2026-11-08");
     expect(() => calendar.week("2026-W54")).toThrow();
     const [a, b, c] = calendar.weeks;
     expect(() => checkCalendar([a, c])).toThrow(/gap or overlap/);

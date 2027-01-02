@@ -174,12 +174,12 @@ def test_an_empty_file_is_refused(tmp_path):
     [
         ("2026-W45", 0, "2026-W45"),
         ("2026-W45", 2, "2026-W47"),
-        ("2026-W52", 1, "2026-W53"),  # 2026 has 53 weeks
-        ("2026-W52", 2, "2027-W01"),
-        ("2026-W53", 2, "2027-W02"),
+        ("2025-W52", 1, "2025-W53"),  # 2025 has 53 weeks
+        ("2025-W52", 2, "2026-W01"),
+        ("2025-W53", 2, "2026-W02"),
         ("2020-W52", 2, "2021-W01"),  # 2020 also has 53 weeks
-        ("2025-W52", 1, "2026-W01"),  # 2025 has 52
-        ("2025-W51", 3, "2026-W02"),
+        ("2026-W52", 1, "2027-W01"),  # 2026 has 52
+        ("2026-W51", 3, "2027-W02"),
     ],
 )
 def test_available_week_counts_calendar_weeks(week, delay, expected):
@@ -195,9 +195,9 @@ def test_available_week_past_the_calendar_end_is_an_error(tmp_path):
 
 @pytest.mark.parametrize("delay", [0, 1, 2, 3])
 def test_the_delay_is_applied_to_every_row(tmp_path, delay):
-    data = load(write(tmp_path, full_weeks(["2026-W52", "2026-W53"])), reporting_delay_weeks=delay)
+    data = load(write(tmp_path, full_weeks(["2025-W52", "2025-W53"])), reporting_delay_weeks=delay)
     pairs = set(zip(data.barangay_weeks.week_label, data.barangay_weeks.available_week))
-    assert pairs == {(w, available_week(CALENDAR, w, delay)) for w in ("2026-W52", "2026-W53")}
+    assert pairs == {(w, available_week(CALENDAR, w, delay)) for w in ("2025-W52", "2025-W53")}
     assert data.summary.reporting_delay_weeks == delay
 
 

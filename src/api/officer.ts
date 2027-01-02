@@ -10,16 +10,16 @@ import { townOutlines } from "../registry/outlines";
 import { loadTowns } from "../registry/towns";
 import { checkCases, fileLabel, importCases, missingRowsOf } from "../services/caseImport";
 import { databaseLabel } from "../services/dataLabel";
-import { STATUSES, barangayDetail, decide, decisionList, recordVisit, setStatus } from "../services/decisions";
+import { barangayDetail, markSent, recordVisit, weeklyReport } from "../services/decisions";
 import { CaseFileError } from "../services/ingestion/caseFile";
 import { purokPanel, townMap } from "../services/scoring/map";
 import { townOverview } from "../services/scoring/overview";
 import { scoreTown } from "../services/scoring/score";
+import { townStatistics } from "../services/statistics";
 import * as v from "../validate";
 
 export const MAX_CASE_FILE = "10mb"; // for the two import routes only; everything else stays at 2 MB
 const IMPORTS_SHOWN = 8;
-const MAX_AT_ONCE = 100;
 const MAX_REASON = 200;
 
 const query = (req: Request, name: string) => (typeof req.query[name] === "string" ? (req.query[name] as string).trim() : "");
@@ -68,20 +68,17 @@ export function officerRoutes(db: Db): Router {
     res.json(townOutlines(req.officer!.townPsgc));
   });
 
-  router.get("/decisions", (req, res) => {
-    res.json(decisionList(db, req.officer!.townPsgc));
+  // the officer's own town with exact counts; nothing to copy or print
+  router.get("/statistics", (req, res) => {
+    res.json(townStatistics(db, req.officer!.townPsgc));
   });
 
-  router.post("/decisions", (req, res) => {
-    const body = v.bodyObject(req.body);
-    const psgcs = body.psgcs;
-    if (!Array.isArray(psgcs) || !psgcs.length || psgcs.length > MAX_AT_ONCE) throw new AppError(400, "Choose the barangays.");
-    decide(db, officerOf(req), {
-      week: v.text(body.week, "week", 10),
-      psgcs: [...new Set(psgcs.map((p) => v.text(p, "barangay", 10)))],
-      decision: v.oneOf(body.decision, "decision", ["confirmed", "rejected"] as const),
-      reason: v.optionalText(body.reason, "reason", MAX_REASON) ?? "",
-    });
+  router.get("/report", (req, res) => {
+    res.json(weeklyReport(db, req.officer!.townPsgc));
+  });
+
+  router.post("/report/sent", (req, res) => {
+    markSent(db, officerOf(req), v.text(v.bodyObject(req.body).week, "week", 10));
     res.json({ ok: true });
   });
 
@@ -95,11 +92,6 @@ export function officerRoutes(db: Db): Router {
       week: v.text(body.week, "week", 10), psgc: req.params.psgc,
       visit: v.bool(body.visit, "visit"), reason: v.optionalText(body.reason, "reason", MAX_REASON) ?? "",
     });
-    res.json({ ok: true });
-  });
-
-  router.post("/actions/:id/status", (req, res) => {
-    setStatus(db, officerOf(req), Number(req.params.id), v.oneOf(v.bodyObject(req.body).status, "status", STATUSES));
     res.json({ ok: true });
   });
 

@@ -72,7 +72,29 @@ export function parseDaily(info: any, source: string): Day[] { // eslint-disable
   return days;
 }
 
+// The stored weather files are read, checked against their recorded SHA-256 and parsed once, then kept until the
+// manifest or one of the files changes on disk (its size or modified time), so a page does not repeat that work.
+const keptWeather = new Map<string, { key: string; stored: StoredWeather }>();
+
+function weatherFilesKey(dir: string): string {
+  const stamp = (file: string) => {
+    const s = fs.statSync(path.join(dir, file));
+    return `${file}:${s.size}:${s.mtimeMs}`;
+  };
+  const manifest = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8")) as Manifest;
+  return [stamp("manifest.json"), ...manifest.entries.map((e) => stamp(e.file))].join("|");
+}
+
 export function loadStoredWeather(dir: string = WEATHER_DIR): StoredWeather {
+  const key = weatherFilesKey(dir);
+  const kept = keptWeather.get(dir);
+  if (kept?.key === key) return kept.stored;
+  const stored = readStoredWeather(dir);
+  keptWeather.set(dir, { key, stored });
+  return stored;
+}
+
+function readStoredWeather(dir: string): StoredWeather {
   const manifest = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8")) as Manifest;
   if (manifest.model !== MODEL || manifest.timezone !== TIMEZONE) throw new WeatherError("The weather manifest is for another model or time zone.");
   const series = new Map<string, Day[]>();

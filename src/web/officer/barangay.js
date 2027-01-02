@@ -1,17 +1,15 @@
-// One barangay: the decision on this week's recommendation, the team visit for a cluster, the
-// status, the notice, the case data, why the model ranks it where it does, and the record.
+// One barangay: the team visit for a cluster, the notice, the case data, why the model ranks it where it does, and the record.
 // Everything shown comes from the server; this page only draws it and sends the officer's choices.
 
 import { ApiError, get, post } from "../shared/api.js";
 import { shownLabel } from "../shared/display.js";
-import { clear, h, showResult, showState } from "../shared/dom.js";
+import { clear, h, reveal, showResult, showState } from "../shared/dom.js";
 import { icon } from "../shared/icons.js";
 import { mountShell } from "../shared/shell.js";
 import { detailSkeleton } from "../shared/skeleton.js";
 import { strings } from "../shared/strings.js";
 import { chatText, composeNotice } from "./notice.js";
 import { clusterBadge, clusterNote, isCluster, levelBadge, statusNote, weekText } from "./parts.js";
-import { statusSelect } from "./status.js";
 
 const t = strings.officer.detail;
 const shared = strings.officer.shared;
@@ -41,40 +39,7 @@ async function send(path, sent) {
 const card = (id, title, note, ...content) =>
   h("section", { class: "card", "aria-labelledby": id }, h("div", { class: "card__head" }, h("div", {}, h("h2", { id }, title), note ? h("p", { class: "card__sub" }, note) : null)), ...content);
 
-// ---- decision, team visit, status -------------------------------------------------------
-
-function decisionCard(data) {
-  const { row } = data;
-  if (!row) return data.week ? h("p", { class: "card muted" }, t.notListed(data.week.label)) : null;
-  const choice = (decision, reason) => send("/api/officer/decisions", { week: data.week.label, psgcs: [psgc], decision, reason });
-  const made = row.decision;
-  if (made) {
-    return card(
-      "decision-title",
-      t.decisionTitle,
-      t.decisionNote,
-      h("p", {}, h("span", { class: `badge ${made.decision === "confirmed" ? "badge--solid" : "badge--dashed"}` }, t[made.decision]), " ", h("span", { class: "muted" }, t.by(made.by, when(made.at)))),
-      made.reason ? h("p", {}, made.reason) : null,
-      made.decision === "rejected" ? h("div", { class: "actions" }, h("button", { class: "btn", type: "button", onclick: () => choice("confirmed") }, t.changeToConfirm)) : null,
-    );
-  }
-
-  const reason = h("textarea", { class: "textarea", id: "reject-reason", rows: 3, maxlength: 200, "aria-describedby": "reject-hint" });
-  const record = h("button", { class: "btn btn--primary", type: "button", disabled: true, onclick: () => choice("rejected", reason.value.trim()) }, t.recordRejection);
-  reason.addEventListener("input", () => (record.disabled = !reason.value.trim()));
-  const reject = h("button", { class: "btn", type: "button", onclick: () => ((choose.hidden = true), (panel.hidden = false), reason.focus()) }, t.reject);
-  const choose = h("div", { class: "actions" }, h("button", { class: "btn btn--primary", type: "button", onclick: () => choice("confirmed") }, t.confirm), reject);
-  const cancel = h("button", { class: "btn", type: "button", onclick: () => ((panel.hidden = true), (choose.hidden = false), reject.focus()) }, t.cancel);
-  const panel = h(
-    "div",
-    { class: "field", hidden: true },
-    h("label", { class: "field__label", for: "reject-reason" }, t.reason),
-    reason,
-    h("p", { class: "field__help", id: "reject-hint" }, t.reasonHint),
-    h("div", { class: "actions" }, record, cancel),
-  );
-  return card("decision-title", t.decisionTitle, t.decisionNote, choose, panel);
-}
+// ---- team visit ----------------------------------------------------------------------
 
 function visitCard(data) {
   const { row } = data;
@@ -106,11 +71,7 @@ function visitCard(data) {
   );
 }
 
-function statusCard(data) {
-  const state = data.row ?? data.state;
-  if (state?.decision?.decision !== "confirmed") return null;
-  return card("status-title", t.statusTitle, state.status ? t.statusSet(when(state.status.at)) : null, statusSelect({ ...state, name: data.barangay.name }, say, load));
-}
+const notListedNote = (data) => (!data.row && data.week ? h("p", { class: "card muted" }, t.notListed(data.week.label)) : null);
 
 // ---- the notice ---------------------------------------------------------------------------
 
@@ -258,7 +219,7 @@ function draw(data) {
     h(
       "div",
       {},
-      h("a", { class: "btn btn--sm btn--back", href: "/officer/decisions.html" }, icon("chevron"), t.back),
+      h("a", { class: "btn btn--sm btn--back", href: "/officer/report.html" }, icon("chevron"), t.back),
       h("h1", { class: "page-title" }, data.barangay.name),
       row ? h("p", { class: "marks" }, levelBadge(row), clusterBadge(row)) : null,
       data.week ? h("p", { class: "page-head__sub" }, [weekText(data.week), row && clusterNote(row)].filter(Boolean).join(" · ")) : null,
@@ -268,9 +229,8 @@ function draw(data) {
   clear(body).append(
     ...[
       statusNote({ ...data, scores: { current: data.scored } }),
-      decisionCard(data),
       visitCard(data),
-      statusCard(data),
+      notListedNote(data),
       noticeCard(data),
       evidenceCard(data),
       whyCard(data),
@@ -282,6 +242,7 @@ function draw(data) {
 async function load() {
   try {
     draw(await get(`/api/officer/barangays/${encodeURIComponent(psgc)}`));
+    reveal(body);
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) return;
     showState(body, "error", { message: err.message || t.loadError, onRetry: load });
@@ -290,5 +251,5 @@ async function load() {
 
 body.append(detailSkeleton());
 document.getElementById("main").append(head, banners, body);
-town = (await mountShell({ active: "decisions" })).town.name;
+town = (await mountShell({ active: "report" })).town.name;
 load();
