@@ -1,5 +1,6 @@
 import { ApiError, get, post, setSignInPage } from "../shared/api.js";
 import { announce, h, s } from "../shared/dom.js";
+import { markSignedIn } from "../shared/loadingScreen.js";
 import { icon } from "../shared/icons.js";
 import { brandLink } from "../shared/shell.js";
 import { strings } from "../shared/strings.js";
@@ -51,6 +52,7 @@ const form = h(
       submit.textContent = t.busy;
       try {
         await post("/api/auth/login", { username: username.value.trim(), password: password.value });
+        markSignedIn();
         window.location.assign("/officer/");
       } catch (err) {
         error.textContent = err instanceof ApiError && err.status === 401 ? t.wrong : err.message;

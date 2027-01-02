@@ -4,6 +4,7 @@
 import { ApiError, get, post } from "../shared/api.js";
 import { shownLabel } from "../shared/display.js";
 import { clear, h, reveal, showResult, showState } from "../shared/dom.js";
+import { startLoadingScreen } from "../shared/loadingScreen.js";
 import { mountShell } from "../shared/shell.js";
 import { listSkeleton } from "../shared/skeleton.js";
 import { strings } from "../shared/strings.js";
@@ -136,5 +137,6 @@ async function load() {
 
 body.append(listSkeleton());
 document.getElementById("main").append(head, banners, body);
+startLoadingScreen();
 town = (await mountShell({ active: "report" })).town.name;
 load();

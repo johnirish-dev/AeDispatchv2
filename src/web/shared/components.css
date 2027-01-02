@@ -670,3 +670,27 @@
   @page { size: A4 portrait; margin: 14mm; }
   tr, .card { break-inside: avoid; }
 }
+
+/* The loading screen (shared/loadingScreen.js): shown right after signing in, and when a page is slow to load. The six pieces of the
+   logo glide together, its three signal arcs then light up one after the other, and the slogan fades in underneath. Still under
+   "reduce motion". */
+.ls { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-5); background: var(--surface); animation: ls-in 0.2s var(--ease-out) both; }
+.ls--out { animation: ls-out 0.2s var(--ease-out) both; pointer-events: none; }
+.ls__logo { width: min(220px, 40vw); height: auto; overflow: visible; }
+.ls__part { animation: ls-gather 0.9s var(--ease-out) both; }
+.ls__part:nth-child(1) { --dx: -260px; --dy: -120px; }
+.ls__part:nth-child(2) { --dx: 200px; --dy: -200px; animation-delay: 0.06s; }
+.ls__part:nth-child(3) { --dx: 240px; --dy: 160px; animation-delay: 0.12s; }
+.ls__part:nth-child(4) { --dx: 120px; --dy: 260px; animation-delay: 0.18s; }
+.ls__part:nth-child(5) { --dx: -120px; --dy: 220px; animation-delay: 0.24s; }
+.ls__part:nth-child(6) { --dx: -280px; --dy: 120px; animation-delay: 0.3s; }
+.ls__arc { animation: ls-arc 1.6s ease-in-out 0.9s infinite backwards; }
+.ls__arc--2 { animation-delay: 1.1s; }
+.ls__arc--3 { animation-delay: 1.3s; }
+.ls__slogan { margin: 0; color: var(--muted); font-size: var(--fs-lg); animation: ls-text 0.6s var(--ease-out) 0.5s both; }
+@keyframes ls-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ls-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes ls-gather { from { opacity: 0; transform: translate(var(--dx), var(--dy)); } to { opacity: 1; transform: none; } }
+@keyframes ls-arc { 0% { opacity: 0; } 25% { opacity: 1; } 65% { opacity: 0.25; } 100% { opacity: 0.25; } }
+@keyframes ls-text { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .ls__part, .ls__arc, .ls__slogan { animation: none; } }

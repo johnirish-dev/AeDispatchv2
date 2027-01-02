@@ -6,6 +6,7 @@
 import { ApiError, get } from "../shared/api.js";
 import { clear, h, reveal, showState } from "../shared/dom.js";
 import { icon } from "../shared/icons.js";
+import { startLoadingScreen } from "../shared/loadingScreen.js";
 import { mountShell } from "../shared/shell.js";
 import { dashboardSkeleton } from "../shared/skeleton.js";
 import { strings } from "../shared/strings.js";
@@ -179,6 +180,7 @@ async function load() {
 
 body.append(dashboardSkeleton());
 document.getElementById("main").append(head, body);
+startLoadingScreen();
 mountShell({ active: "overview" });
 load();
 window.setInterval(tick, 1000);

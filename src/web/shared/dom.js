@@ -2,6 +2,7 @@
 // Security rule: data from the API is only ever inserted as text (textContent or
 // text nodes). Nothing here builds HTML from a string.
 
+import { stopLoadingScreen } from "./loadingScreen.js";
 import { strings } from "./strings.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -49,6 +50,7 @@ export const qsa = (selector, root = document) => [...root.querySelectorAll(sele
 
 /** Fades in what was just drawn into `el` (the page body, after its loading screen). Called once per load, not on every redraw. */
 export function reveal(el) {
+  stopLoadingScreen();
   el.classList.remove("page-in");
   void el.offsetWidth; // so a second load plays it again
   el.classList.add("page-in");
@@ -96,6 +98,7 @@ export function showResult(container, kind, text) {
  * "ready" only removes such a message; the page then draws its own content.
  */
 export function showState(container, state, { message = "", onRetry = null } = {}) {
+  if (state === "error" || state === "empty") stopLoadingScreen();
   if (state === "ready") {
     const old = container.querySelector(":scope > [data-state]");
     if (old) old.remove();

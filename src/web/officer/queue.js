@@ -5,6 +5,7 @@
 import { ApiError, get } from "../shared/api.js";
 import { announce, clear, h, reveal, showState } from "../shared/dom.js";
 import { icon } from "../shared/icons.js";
+import { startLoadingScreen } from "../shared/loadingScreen.js";
 import { mountShell } from "../shared/shell.js";
 import { listSkeleton } from "../shared/skeleton.js";
 import { strings } from "../shared/strings.js";
@@ -154,5 +155,6 @@ async function load() {
 
 body.append(listSkeleton());
 document.getElementById("main").append(head, body);
+startLoadingScreen();
 mountShell({ active: "queue" });
 load();
